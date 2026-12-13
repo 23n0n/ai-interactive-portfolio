@@ -1,0 +1,36 @@
+// Local sandbox Worker (workers-rs). Run `cargo run -p xtask -- build` first, then
+// `wrangler dev` (local mode, no account, no secrets). This sandbox is never deployed.
+//
+// The asset layer serves byte-static files (dist/site); every other path runs the Worker, which
+// renders the page. No KV, no vars, no bindings beyond ASSETS.
+{
+  "name": "local-sandbox",
+  "main": "crates/site-worker/build/index.js",
+  "compatibility_date": "2026-08-22",
+  "workers_dev": false,
+  "preview_urls": false,
+  "build": {
+    "command": "worker-build --release",
+    "cwd": "crates/site-worker",
+    // Source dirs only: worker-build writes crates/site-worker/build/ (watching it would loop).
+    "watch_dir": [
+      "crates/site-worker/src",
+      "crates/site-render/src",
+      "crates/site-model/src",
+      "templates"
+    ]
+  },
+  "assets": {
+    "directory": "dist/site",
+    "binding": "ASSETS",
+    "not_found_handling": "none",
+    "run_worker_first": [
+      "/*",
+      "!/assets/*",
+      "!/fonts/*",
+      "!/llms.txt",
+      "!/robots.txt",
+      "!/sitemap.xml"
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+# Local no-account sandbox on the frozen native stack: one Rust Worker renders every page with
+# askama; data comes from a typed in-process module (site-model) instead of Supabase.
+# See adr/ADR-0001-local-data-demo.md for every deviation from the reference stack.
+[workspace]
+resolver = "3"
+members = [
+    "crates/site-model",
+    "crates/site-render",
+    "crates/site-worker",
+    "crates/xtask",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "Unlicense"
+
+[workspace.dependencies]
+site-model = { path = "crates/site-model" }
+site-render = { path = "crates/site-render" }
+askama = { version = "0.16.1", default-features = false, features = ["derive", "std", "config"] }
+worker = "0.9.0"
+sha2 = "0.10"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[profile.release]
+# Size and cold start first. Do not set `strip`: worker-build needs the custom sections.
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"

@@ -48,6 +48,57 @@ copy into your terminal and what to paste into your agent's chat.
 
 ---
 
+## The stack in plain terms (read once)
+
+You do not need to read code to own this site, but you should know what it is
+made of and why. The stack is fixed — the agent does not swap parts without
+asking you first (`AGENTS.md` §5.2 and §7).
+
+**The short version.** Every page is a finished, plain **HTML5** document that a
+small **Rust program** builds on Cloudflare's servers the moment a visitor asks
+for it. There is no big JavaScript application that the visitor's phone has to
+download and assemble before anything appears. Think of a restaurant that
+serves a finished plate, instead of handing you a box of parts and a manual.
+
+**Why this choice — three reasons:**
+
+1. **Speed.** The page arrives ready to read, from a server close to the
+   visitor. Less to download, less for the phone to compute. The build enforces
+   a size and timing budget (`budgets.json`), so the site cannot quietly get
+   slower.
+2. **A small attack surface.** The fewer moving parts a site has, the fewer
+   places something can go wrong. There is no front-end framework and no
+   pile of packages in the visitor's browser. Page templates escape text
+   automatically, and a strict security policy forbids the browser to run any
+   script the site did not itself ship. Rust also rules out whole classes of
+   memory bugs.
+3. **It works without JavaScript.** Every page, link and form works with
+   scripts switched off — for search engines, SI crawlers, screen readers, old
+   phones and bad connections. Extras such as the chat window are small
+   optional scripts layered on top.
+
+**The parts, in words:**
+
+| Part | What it is | Where it lives |
+|---|---|---|
+| **Worker** | the one Rust program that answers every page request, adds the security headers and reads public data from the database | `crates/` (small Rust packages, "crates", each with one job: data types, page routes and templates, the web handler, the HTML sanitizer, tests) |
+| **Templates** | the page layouts, written in HTML with blanks to fill in; text put into the blanks is escaped automatically | `templates/` |
+| **Islands** | small, separate scripts that make one feature interactive (chat, admin editor, CV dialog); each loads only on the pages that need it, and the page still works if it does not load | `islands/<name>/` |
+| **Styles** | hand-written CSS with colours, fonts and spacing as named values ("tokens"); no CSS framework | `styles/` |
+| **Build tool** | a Rust helper (`xtask`) that gathers the styles, scripts and fonts, shrinks them and gives each file a fingerprinted name; the build is a single Rust command | `cargo run -p xtask -- build` |
+| **Database** | Supabase, exactly as before: Postgres with row-level security, login, file storage, and the SI functions | `DATABASE_SCHEMA.md` |
+
+**Where the SI functions fit.** The chat, the JD analyzer and the CV download
+still run as Supabase edge functions (Deno). The Worker is the front door: it
+forwards those requests with a shared secret, so the functions are not a public
+entry point (Step 11).
+
+**Keeping the stack.** The stack is fixed. If an agent proposes any other
+framework or build tool, that is a silent swap — refuse it and point at
+`AGENTS.md` §5.2.
+
+---
+
 > **Optional — no accounts yet?** Want to see your layout and copy idea live
 > in a browser *before* signing up anywhere? There is an optional, throwaway
 > **local sandbox** with a **dummy flat-file database and no accounts**
@@ -186,7 +237,7 @@ provider in your agent's model settings (the example calls this route
 3. **Enable 2FA** (Settings → Password and authentication → Two-factor
    authentication) — mandatory for the security bar of this project.
 4. Create the project repo: **New repository** → name e.g. `my-portfolio`,
-   Public or Private, add `.gitignore: Node` and a license → **Create
+   Public or Private, add `.gitignore: Rust` and a license → **Create
    repository**. (You clone it in Step 4.)
 5. Later (Step 12) you will add CI secrets under **Settings → Secrets and
    variables → Actions** and create **Environments** (`staging`,
@@ -201,11 +252,14 @@ provider in your agent's model settings (the example calls this route
    - Hostname: your domain (or `*` while developing).
    - Widget mode: **Managed**.
    - Create. You get a **Site key** (public — goes in the browser, used in
-     Step 4.3) and a **Secret key** (private — server-side only, set as a
-     Supabase secret in Step 11).
+     Step 4.2) and a **Secret key** (private — server-side only, set as a
+     Worker and Supabase secret in Step 11).
 3. **Workers**: dashboard → **Workers & Pages** → **Create** → **Worker**
    (name e.g. `my-portfolio`). Deploying happens later from CI; this just
-   reserves the name.
+   reserves the name. Also create one **KV namespace** (Workers & Pages →
+   **KV** → **Create**, name e.g. `content-version`): it stores a single
+   number, the "content version", that tells the Worker when cached pages
+   are out of date (Step 11).
 4. **Custom domain** (after your first deploy): Worker → **Settings →
    Domains & Routes → Add → Custom domain** → add apex and `www`. Cloudflare
    provisions DNS automatically when the domain is on Cloudflare DNS (§2.4).
@@ -225,8 +279,8 @@ provider in your agent's model settings (the example calls this route
 3. Note the **Project URL**: `https://<project-ref>.supabase.co` — the
    `<project-ref>` (22 chars) is used by the CLI later.
 4. **API keys**: Project Settings → **API** → copy:
-   - **Publishable key** (`sb_publishable_...`) — public, safe in the
-     browser (used in Step 4.3).
+   - **Publishable key** (`sb_publishable_...`) — public by design, safe to
+     appear in the Worker's configuration (used in Step 4.2).
    - **Service role key** (`sb_secret_...`) — private, server-side only
      (set as a Supabase secret in Step 11).
 5. Keep the project on the **free tier** — this project deliberately uses
@@ -248,11 +302,13 @@ provider in your agent's model settings (the example calls this route
 
 | Tool | Why | `[Copy]` |
 |---|---|---|
-| Node.js (newest LTS) | agent + tooling | done in Step 1.2 |
-| **Bun (newest)** | package manager + scripts | `curl -fsSL https://bun.sh/install \| bash` (or `brew install bun`) |
+| Node.js (newest LTS) | agent, Wrangler and the islands' tests only — no Node build step | done in Step 1.2 |
+| **Rust (stable, via rustup)** | builds the Worker and the asset build tool; the exact version is pinned in `rust-toolchain.toml`, and rustup fetches it with the `wasm32` target on first use | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh` |
+| **worker-build** | packs the Rust Worker for Cloudflare | `cargo install worker-build --locked` |
 | **Git** | version control | `brew install git` (macOS) / package manager |
 | **Supabase CLI (newest)** | migrations + edge functions (CI pins the same version) | `brew install supabase/tap/supabase` (or `npm i -g supabase`) |
-| Wrangler | Cloudflare deploys via `bunx` (no install needed) | — |
+| **Deno** | edge functions (the SI functions) — local checks and the owner-gated deploy | `brew install deno` |
+| **Wrangler 4** | Cloudflare deploys and the local preview; installed from the project's minimal `package.json` | `npm ci` (in the repo, Step 7) |
 
 **Authenticate the Supabase CLI now** — without this, Step 8 fails with
 "Access token not found":
@@ -272,10 +328,11 @@ yourself.) Keep the PAT safe — the same one (fresh, ideally) becomes the
 `[Check]`:
 
 ```sh
-node -v && bun -v && git --version && supabase --version
+node -v && cargo --version && worker-build --version && deno --version && git --version && supabase --version
 ```
 
-Expect four version lines, `bun` reporting the newest release.
+Expect six version lines; `cargo` reports the stable release pinned in
+`rust-toolchain.toml` once you are inside the repo.
 
 ---
 
@@ -290,21 +347,28 @@ git clone https://github.com/<you>/my-portfolio.git
 cd my-portfolio
 ```
 
-### 4.2 Create `.env.local` (PUBLIC variables only)
+### 4.2 Create `.dev.vars` (local settings — PUBLIC values only here)
+
+The Worker reads its settings **when it runs**, not when it is built, so there
+are no build-time variables and nothing to leak into the files visitors
+download. On your machine they sit in a gitignored file; in staging and
+production the deploy pipeline sets them on the Worker.
 
 `[Copy]` — replace the placeholders with values from Steps 2.2/2.3:
 
 ```sh
-# .env.local — PUBLIC build-time vars only. Gitignored.
-VITE_SUPABASE_URL=https://<project-ref>.supabase.co
-VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
-VITE_TURNSTILE_SITE_KEY=0x4AAAA...
+# .dev.vars — local Worker settings. Gitignored.
+SUPABASE_URL=https://<project-ref>.supabase.co
+SUPABASE_PUBLISHABLE_KEY=sb_publishable_...
+TURNSTILE_SITE_KEY=0x4AAAA...
 ```
 
-> **Secrets NEVER go in `.env.local`** — the service-role key, the
-> Turnstile secret and the DeepSeek key live only in server storage
-> (Supabase secrets / Wrangler secrets, Steps 11–12). The build fails
-> loudly if the public vars are missing — that is intentional.
+> **Real secrets NEVER go in the repo, in `dist/` or in a build input** — the
+> service-role key, the Turnstile secret, the ingress secret and the DeepSeek
+> key live only in server storage (`wrangler secret` for the Worker, Supabase
+> secrets for the functions; Steps 11–12). Locally they go in `.dev.vars` too,
+> which is gitignored. If a required setting is missing the Worker refuses to
+> serve (a clear 5xx) instead of showing a broken page — that is intentional.
 
 ---
 
@@ -388,7 +452,7 @@ closing the tab? If you do not know, answer the other questions and let
 the SI propose a page; you still approve it.
 
 `[Check]` — you have seen and approved:
-- the **design token set** (colors, fonts, radius, shadows, motion),
+- the **design token set** (colors, fonts, radius, shadows, motion — these become named values in `styles/tokens.css`),
 - a **layout sketch** (ASCII wireframe of the home page, top to bottom).
 
 No section code is written before this approval. If you do not like the
@@ -398,17 +462,25 @@ proposal, say what to change and ask for a new sketch — free iterations.
 
 ## Step 7 — Phase B: scaffold
 
-The agent creates the project: Vite + React + TypeScript + TanStack Start
-(SSR) + TanStack Router + Tailwind CSS v4 + shadcn/ui + the Cloudflare
-plugin + Supabase client + TipTap (admin editor). You just watch.
+The agent creates the project on the frozen stack: a Rust Cargo workspace
+(small crates for data types, page routes and templates, the web handler, the
+HTML sanitizer, contract tests and the build tool), the `templates/`,
+`styles/` and `islands/` folders, a Wrangler configuration with the static
+assets binding, a pinned `rust-toolchain.toml`, a committed `Cargo.lock` and a
+minimal `package.json` (Wrangler and the islands' test tool only — no app
+dependencies). You just watch.
 
 `[Check]` — in your repo:
 
 ```sh
-bun install --frozen-lockfile && bun run typecheck && bun run lint && bun run build
+npm ci && cargo fmt --check && cargo clippy --workspace -- -D warnings \
+  && cargo test --workspace && cargo run -p xtask -- build \
+  && node --test "islands/*/tests/*.test.js"
 ```
 
-All four green, and `bun run dev` serves the app locally.
+All green (format, lints as errors, tests, the asset build, the islands'
+tests), and `wrangler dev --local` serves the site locally. Open it with
+JavaScript switched off in your browser: the page must still read properly.
 
 `[Fix]` if anything fails: paste the error output into your agent and ask it
 to fix it. Repeat until the gate passes.
@@ -494,13 +566,16 @@ responsive and accessible (contrast AA, focus states,
 `[Check]`:
 
 ```sh
-bun run typecheck && bun run lint && bun run build
+cargo fmt --check && cargo clippy --workspace -- -D warnings \
+  && cargo test --workspace && cargo run -p xtask -- build
 ```
 
 Green, then **browser check**: open the site at desktop and mobile widths;
 walk every section; test keyboard navigation; verify the Main Character copy and
 sections come from the database (edit something in the admin panel and
-refresh).
+refresh). Repeat the walk with JavaScript switched off — every section and
+link must still work. Finally the performance budgets in `budgets.json`
+(script, stylesheet, font and image weight; load timings) must pass.
 
 ---
 
@@ -509,11 +584,12 @@ refresh).
 The agent creates your chosen collections (the reference has nine:
 `services`, `expertise`, `articles`, `experience`, `certifications`,
 `technologies`, `speaking`, `glossary`, `resources` — you picked yours in
-the questionnaire), seeds the first documents, builds hub/doc routes with
-server-side related-link resolution (direct + backlinks + tag matches,
-~6 limit), and the admin panel: TipTap WYSIWYG editor, KB image library,
-related-pages picker, SI tag/FAQ-label/content generation, server-side
-HTML sanitizer.
+the questionnaire), seeds the first documents, builds hub/doc pages that the Worker renders
+with server-side related-link resolution (direct + backlinks + tag matches,
+~6 limit), and the admin panel: a WYSIWYG editor (a vendored copy of
+ProseMirror, shipped with the site with its licence notes — never pulled from
+a CDN), KB image library, related-pages picker, SI tag/FAQ-label/content
+generation, and the server-side HTML sanitizer (the Rust `sanitizer` crate).
 
 You try the admin panel yourself:
 
@@ -536,7 +612,8 @@ are not the whole test: the sanitizer carries an adversarial corpus
 supported), that corpus is fuzzed with malformed and
 namespace-transitioning markup rather than only the named strings, and it
 re-runs after any editor, parser, renderer or allowlist change. Raw
-`innerHTML` is banned outside the sanitizer.
+`innerHTML` is banned in the islands; rich text reaches a page only through
+the sanitizer.
 
 ---
 
@@ -547,24 +624,43 @@ functions, reached through the trusted ingress — the Worker proxies them and
 carries a shared secret the function verifies before any handling, so the
 function URL is not a public entry point; per-IP rate limits, a global
 budget with a circuit breaker in front of the provider, response caching
-keyed on the cache version), Turnstile-gated CV
-download, recommendation translation, the public contact endpoint, the
+keyed on the cache version), page caching in the Worker (Cloudflare's
+Cache API with versioned keys; the content version lives in the KV namespace
+from Step 2.2, and a content change bumps it through a signed, rate-limited
+purge endpoint), Turnstile-gated CV download, recommendation translation, the public contact endpoint, the
 dynamic sitemap, the abuse watchdog (a cost signal — never attack detection),
 holiday banners, and the
 machine-readable routes (`llms.txt`, `llms-full.txt`, `sitemap.xml`,
 `robots.txt`, `openapi.json`, `Accept: text/markdown`, `.well-known/`
-SI-discovery surfaces, JSON-LD).
+SI-discovery surfaces, JSON-LD) — all produced by the Worker from the same
+database content as the pages.
 
-You set the server secrets once:
+You set the server secrets once — two places, because the Worker and the
+functions are separate programs.
 
-`[Copy]` (requires `supabase link` from Step 8; or use the dashboard:
-Edge Functions → secrets):
+`[Copy]` — the functions (requires `supabase link` from Step 8; or use the
+dashboard: Edge Functions → secrets):
 
 ```sh
 supabase secrets set TURNSTILE_SECRET=<cloudflare-turnstile-secret> \
   SUPABASE_SERVICE_ROLE_KEY=<sb_secret_...> \
   deepseek=<sk-...>
 ```
+
+`[Copy]` — the Worker (each command asks for the value; it is never written
+to a file; repeat with `--env preview` for staging):
+
+```sh
+npx wrangler secret put INGRESS_SECRET
+npx wrangler secret put TURNSTILE_SECRET_KEY
+npx wrangler secret put SUPABASE_URL
+npx wrangler secret put SUPABASE_PUBLISHABLE_KEY
+```
+
+`INGRESS_SECRET` is a long random string you invent; the Worker sends it to
+the functions and each function checks it before doing anything (set the same
+value as a Supabase secret too). The agent also sets the secret that signs the
+cache-purge calls.
 
 `[Check]`:
 - `/llms.txt` and `/llms-full.txt` return **200**.
@@ -610,8 +706,9 @@ supabase secrets set TURNSTILE_SECRET=<cloudflare-turnstile-secret> \
   `OPTIONS` preflight returns **without** a token, and a tokenless
   non-`OPTIONS` request returns **401** even for an unsupported method —
   nothing may return before the auth check.
-- No secrets in the browser bundle — none of these shapes in `dist/`:
-  `sk-` (DeepSeek), `sb_secret_` (service role), `0x3…` (Turnstile secret).
+- No secrets in what ships — none of these shapes in `dist/site` or in the
+  built Worker: `sk-` (DeepSeek), `sb_secret_` (service role), `0x3…`
+  (Turnstile secret).
 
 > **What these controls actually protect (read once):** rate limits, input
 > caps, response caching and Turnstile protect against **abuse and
@@ -678,22 +775,29 @@ too):**
 
 ## Step 12 — Phase G: deploy (GitHub Actions, staging first)
 
-The agent commits the workflows (`ci.yml`, `cloudflare-migration.yml`,
-`deploy.yml`, `rollback.yml`, `apply-migration.yml`, optional
-`cloudflare-preview.yml`). You create the one-time credentials (~10 min):
+The agent commits the workflows: `ci.yml` (the quality gate), `security.yml`
+(secret, dependency and workflow scanning), `deploy.yml`, plus the manual
+`rollback.yml` and `apply-migration.yml`. **`deploy.yml` ships the Worker
+only.** It never touches Supabase: edge functions and database migrations are
+separate steps that you approve (see below). You create the one-time
+credentials (~10 min):
 
 `[Copy]` — checklist for repo **Settings → Secrets and variables →
 Actions**:
 
 ```
 1. Secret  CLOUDFLARE_API_TOKEN   <- Cloudflare API token
-   (Account > Workers Scripts:Edit + Zone > Workers Routes:Edit)
+   (Account > Workers Scripts:Edit + Zone > Workers Routes:Edit,
+    plus Workers KV Storage:Edit for the content-version namespace)
 2. Variable CLOUDFLARE_ACCOUNT_ID <- Cloudflare account id (workflows read vars.*)
 3. Secret  SUPABASE_ACCESS_TOKEN  <- fresh Supabase PAT
    (dashboard -> your avatar -> Account settings -> Access Tokens ->
-    Generate new token)
-4. Environments: staging (unprotected) and production (required reviewers,
-   branch restriction to your deploy branch)
+    Generate new token) — used only by the manual migration workflow
+4. Settings the Worker needs at run time (project URL, publishable key,
+   Turnstile site key) and the Worker secrets from Step 11, as the agent lists
+   them — pushed to the Worker by the deploy job, never baked into the build
+5. Environments: staging (unprotected) and production (restricted to your
+   deploy branch; add required reviewers if your plan supports them)
 ```
 
 Credentials are **scoped and rotated, never long-lived by default**: prefer
@@ -706,19 +810,26 @@ approved workflows, keep pull-request workflows away from deployment secrets,
 and pin every third-party action to a full commit SHA (`references/deploy.md`
 §5).
 
+The deploy job builds in a fixed order — **assets first, then the Worker**,
+because the fingerprinted file names are compiled into the Worker:
+`cargo run --locked -p xtask -- build`, then `worker-build --release`, then
+`wrangler deploy`.
+
 Then deploy:
 
-1. Push to your deploy branch → **staging auto-deploys** to a persistent
-   workers.dev preview (noindex). Wait for the workflow, then open the
-   staging URL: page 200, `/llms.txt` 200, staging shows noindex headers. The
-   staging job also promotes the **edge functions** into the staging project
-   (`--no-verify-jwt`), so the function set is exercised there first.
-2. When ready: **Actions → deploy.yml → Run workflow → production**
-   (protected: reviewers approve). This deploys the Worker to your custom
-   domains, then the **same** edge-function artifact to the **production
-   project** (`--no-verify-jwt`), and runs the live CORS check. Production and
-   staging are separate Supabase projects — the pair the Free plan affords —
-   so a function deploy only ever changes the project it is promoted into.
+1. Push to your deploy branch → **staging auto-deploys** the Worker to a
+   persistent workers.dev preview (noindex). Wait for the workflow, then open
+   the staging URL: page 200, `/llms.txt` 200, staging shows noindex headers.
+2. When ready: **Actions → deploy.yml → Run workflow → production**. This
+   deploys the Worker to your custom domains and runs the live smoke test, the
+   CORS check and the ingress check. Production only ever deploys when you
+   dispatch it by hand — it is never triggered by a push.
+3. **Edge functions are a separate, owner-gated step.** When a function
+   changes, you (or the agent, with your explicit yes) deploy it with
+   `scripts/deploy-edge-functions.sh` (`--no-verify-jwt`, every function
+   verifies its own caller), staging project first where you have one. The Worker deploy
+   pipeline never does this for you — a function deploy is live the moment it
+   lands.
 
 `[Check]`:
 - Both targets return 200; staging is `noindex`; `www` → 301 → apex.
@@ -798,9 +909,10 @@ injection), and do the final human browser checklist: Turnstile widget
 renders, WYSIWYG image flow, admin CRUD, CV download on desktop + mobile.
 
 `[Check]` — final smoke: `/llms.txt` + `/llms-full.txt` 200; staging
-noindex; www → 301 apex; security headers live (CSP nonce rotating,
-no `'unsafe-inline'` in `script-src` — `style-src` keeps
-`'unsafe-inline'` only while React inline styles need it — `frame-ancestors
+noindex; www → 301 apex; security headers live (CSP
+`default-src 'none'` with only the sources the site needs, no `'unsafe-inline'`
+anywhere, the one inline script (the theme switch) allowed by its hash,
+Turnstile origins allowed only on the CV page — `frame-ancestors
 'none'` on **every** HTML response including the error pages, HSTS 180d
 (`preload` only with a ≥1-year `max-age` and every subdomain on HTTPS),
 `nosniff`, `Referrer-Policy`, `Permissions-Policy`); final RLS audit (A–H)
@@ -824,17 +936,26 @@ restore was verified in the last 30 days.
 
 ### Known pitfalls (paid for in production)
 
-- **Route filenames must be lowercase on disk** — an uppercase
-  `LLMS[.]txt.tsx` makes the route generator drop `/llms.txt`. Check
-  `git diff src/routeTree.gen.ts` after builds.
-- **Build without public env vars produces a broken worker** — the config
-  module throws when `VITE_SUPABASE_URL` /
-  `VITE_SUPABASE_PUBLISHABLE_KEY` are missing. Keep `.env.local` in place
-  locally; CI sets placeholder values.
+- **Build order matters** — the asset build (`cargo run -p xtask -- build`)
+  must run **before** `worker-build --release`, because the fingerprinted file
+  names are compiled into the Worker. A Worker built first points at files
+  that do not exist. CI always runs them in this order; do the same locally.
+- **A missing run-time setting makes the Worker refuse, not guess** — if the
+  project URL or publishable key is absent, pages answer with a 5xx instead of
+  a half-working site. Keep `.dev.vars` in place locally; CI supplies
+  placeholders for its own checks and the deploy job pushes the real values.
+- **Addresses are canonical** — the Worker redirects upper-case paths and
+  trailing-slash variants to the one canonical form with a 301. A link written
+  in the wrong case still works, but fix it; the sitemap and canonical URLs
+  must use the canonical form.
+- **Cached pages follow the content version** — after a content change the
+  pages update only when the content version in KV is bumped (the admin save
+  does this through the signed purge call). If an edit does not appear, check
+  the purge before anything else.
 - **Never revoke a "dead" anon grant without verifying every reader** —
   the settled model enforces that `anon` holds **no base-table grant at all**;
   every public read goes through `*_public` views, and functions reading internal fields
-  use the service-role client (`references/pitfalls.md` D2). Grep `supabase/functions/**`
+  use the service-role client (`references/pitfalls.md` D2). Grep `supabase/functions/**` and the Worker's crates
   for the table and REST-check anon access with the publishable key before touching any grant.
 - **PAT churn** — `SUPABASE_ACCESS_TOKEN` is rotated **on a schedule** (at
   least twice a year) as well as when deploys start failing with auth errors;
@@ -845,9 +966,9 @@ restore was verified in the last 30 days.
   functions and keys, so a staging function deploy proves nothing about
   production and a production function deploy is live the moment it lands.
   Promote the same function artifact staging-first (Step 12), treat every
-  production function deploy as a production change, and let the rollback
-  re-deploy the previous release's function set in the same dispatch as the
-  Worker.
+  production function deploy as a production change, and remember the Worker
+  deploy and rollback never touch functions: if a release changed them, rolling
+  back means re-deploying the previous function set in the owner-gated step.
 - **Rate-limit header trust** — the rate limit must key on the header the
   trusted ingress sets (`cf-connecting-ip`), never a caller-supplied
   `x-forwarded-for`, and a direct call to the function URL without the ingress
@@ -895,19 +1016,18 @@ unverified.
 
 **Response headers (verify live):**
 
-- [ ] **CSP without `'unsafe-inline'` in `script-src`**: per-response
-  nonce (16 random bytes, stamped via `router.options.ssr.nonce`, exposed
-  to hydration through `<meta property="csp-nonce">`; `style-src
-  'unsafe-inline'` stays only while React inline styles need it — move those
-  to controlled classes where practical, prefer nonce- or hash-authorized
-  styles, and collect `report-to` violations before tightening). Test
-  application rendering under the tightened policy — owner pages, KB
-  hub/detail, admin WYSIWYG and error pages render with no style breakage and
-  no new violations. Error pages are JS-free
-  with `script-src 'self'`. **Verify the nonce actually matches the
-  hydration scripts** (load the page, check the inline scripts carry the
-  nonce from the header) — a nonce that never matches means the CSP is
-  being bypassed or the agent relaxed it.
+- [ ] **Strict CSP, sent by the Worker on every response**: `default-src
+  'none'` plus only the sources the site needs; **no `'unsafe-inline'`** in any
+  directive. Because the pages carry no inline scripts or styles, nothing needs
+  a per-request nonce; the single inline script (the light/dark theme switch
+  that runs before first paint) is allowed by its hash, and the Turnstile
+  origins are allowed only on the pages that show the widget. Collect
+  `report-to` violations before tightening, and test rendering under the
+  policy — owner pages, KB hub/detail, admin editor and error pages show no
+  style breakage and no new violations. Error pages are JS-free. **Verify the
+  hash actually matches** (load the page, compare the inline script with the
+  hash in the header) — a hash that never matches means the theme switch is
+  blocked or the agent relaxed the policy.
 - [ ] `X-Content-Type-Options: nosniff`.
 - [ ] `Referrer-Policy: strict-origin-when-cross-origin`.
 - [ ] `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
@@ -975,9 +1095,9 @@ unverified.
 
 - [ ] **Strict input validation**: length/role caps on every SI endpoint,
   NFKC normalization, JSON-only bodies.
-- [ ] **Server-side HTML sanitizer** (parse5 allow-list) applied at read
-  time before any `dangerouslySetInnerHTML`; WYSIWYG rich blocks sanitized
-  on ingest and output. Editable copy and banner/`fun_links` text rendered
+- [ ] **Server-side HTML sanitizer** (the Rust `sanitizer` crate, an
+  allow-list) applied at read time before rich text is placed in a page;
+  WYSIWYG rich blocks sanitized on ingest and output. Editable copy and banner/`fun_links` text rendered
   as text or sanitized — never raw innerHTML. The allow-list carries an
   adversarial corpus (mutation-XSS, encoding, namespace transitions; Trusted
   Types where supported) that is fuzzed with malformed and
@@ -1050,8 +1170,8 @@ unverified.
 
 **Secrets & supply chain:**
 
-- [ ] **Secrets**: never in browser bundle; service-role/Turnstile-secret/
-  DeepSeek key only as server secrets; `.env.local` gitignored; never echo
+- [ ] **Secrets**: never in the pages, `dist/` or the built Worker; service-role/Turnstile-secret/
+  DeepSeek key only as server secrets; `.dev.vars` gitignored; never echo
   secrets in chat/logs; legacy `anon` JWT revoked.
 - [ ] **Deploy credentials**: prefer short-lived, federated credentials over
   stored secrets wherever the platform supports them (GitHub Actions OIDC into
@@ -1064,11 +1184,11 @@ unverified.
   (both, enforced — failures block the build); commits blocked on leaked
   key material.
 - [ ] **Dependency scanning** — Dependabot or equivalent; pin the lockfile
-  (`bun install --frozen-lockfile`); review dependency updates.
+  (`Cargo.lock` committed, builds with `--locked`; `cargo-deny` checks licences and known-vulnerable crates); review dependency updates.
 - [ ] **Supply-chain evidence** — SBOM (CycloneDX or SPDX) per release;
   dependency-review on every pull request, blocking vulnerable additions; every
   third-party action pinned to a full commit SHA (**never** a tag); SAST
-  (CodeQL or equivalent) and a workflow-security analyzer (`zizmor` or
+  (`semgrep` or equivalent) and a workflow-security analyzer (`zizmor` or
   equivalent) in CI; signed provenance for the built artifacts, verified before
   deploy; and the bundle/artifact secret scan run against what ships, not only
   the source tree.
@@ -1129,13 +1249,19 @@ unverified.
   the job ends with the post-migration check — `supabase migration
   list` clean, live smoke passes, run recorded. A failed check is a failed
   deploy, recovered with a follow-up migration.
+- [ ] **Quality gates green on every change**: `cargo fmt --check`,
+  `cargo clippy -D warnings`, `cargo test --workspace` (including the golden
+  and contract tests), the islands' `node --test` suite and the performance
+  budgets in `budgets.json`. CI also runs `security.yml` (gitleaks,
+  cargo-deny, semgrep, zizmor).
 - [ ] **CORS live check**: `verify-cors-live.mjs` exit `0` passes; exit `1`
   or `2` **fails the deploy job** — a required step, never a warning.
 - [ ] **Rollback**: the run report carries the live version id before every
   production deploy; the runbook order is version id → `rollback.yml` (it
-  restores that Worker version **and** re-deploys that release's function set
-  from the manifest, in one dispatch) → live smoke + parity → record the run
-  and name what was not undone. The rollback counts as successful **only
+  restores that Worker version; if the release also changed edge functions,
+  the previous function set is re-deployed in the owner-gated step, named in
+  the run) → live smoke + parity → record the run and name what was not
+  undone. The rollback counts as successful **only
   after** the
   smoke passes — if it still fails, go to the recovery path, not further
   back.
@@ -1194,11 +1320,14 @@ signup.
    Derive design system from answers. Copying an existing site's layout allowed
    but advised against — guide user toward original design that resonates
    with them. Every section designed for this user.
-2. **Reference stack only.** React 19 + TypeScript + Vite + TanStack Start
-   (SSR) + TanStack Router + Tailwind CSS v4 + shadcn/ui; Cloudflare Workers +
-   Static Assets (`@cloudflare/vite-plugin`) + Wrangler; Supabase (Postgres +
-   RLS, Auth, Storage, Edge Functions); Cloudflare Turnstile; Bun;
-   Wrangler 4 (newest available of each). No silent swaps — ask user first.
+2. **Reference stack only.** One Rust Worker (workers-rs, `worker-build`)
+   rendering every page server-side from askama templates; native HTML5 that
+   works without JavaScript, enhanced by vanilla ES-module islands;
+   hand-written CSS with a class contract; Rust `xtask` build, no bundler;
+   Cloudflare Workers + Static Assets, Cache API and KV, Wrangler 4; Supabase
+   (Postgres + RLS, Auth, Storage, Edge Functions on Deno); Cloudflare
+   Turnstile; GitHub Actions (newest available of each within the frozen
+   major). No silent swaps — ask user first.
 3. **Verify everything yourself — the agent's claims are unverified.** Every
    phase gate in this skill is the USER's check: run the commands, look at
    the output, approve deliberately. Never accept "it works" without seeing
@@ -1214,12 +1343,16 @@ signup.
    the `POST` that mints a short-lived single-use signed download token for
    `GET`/`HEAD`, never on chat/analyze-jd (per-IP rate limits, ADR-0007); CORS
    allowlist; HSTS 180d (`preload` only with a ≥1-year `max-age` and every
-   subdomain on HTTPS); full header suite (CSP per-response nonce, no
-   `unsafe-inline` in `script-src`, `frame-ancestors 'none'` on every HTML
-   response, `X-Content-Type-Options: nosniff`,
+   subdomain on HTTPS); full header suite set by the Worker (strict CSP:
+   `default-src 'none'`, no `unsafe-inline`, the inline theme-boot script
+   allowed only by its build-time `sha256-` hash, Turnstile origins allowed;
+   `frame-ancestors 'none'` on every HTML response,
+   `X-Content-Type-Options: nosniff`,
    `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`,
-   `X-Frame-Options` as the legacy backstop); 405/415 guards on edge functions;
-   fail-closed SSR; secrets never in browser bundle; dependency + secret
+   `X-Frame-Options` as the legacy backstop); case/trailing-slash variants
+   canonicalised by 301; 405/415 guards on edge functions; fail-closed server
+   rendering; secrets never in `dist/site` or anything sent to the browser;
+   dependency + secret
    scanning in CI; MFA on every platform account that deploys or holds secrets,
    with **TOTP on the Supabase-hosted admin login and `aal2` enforced
    server-side**. PARTIAL needs compensating control; risk acceptance needs ADR.
@@ -1228,12 +1361,14 @@ signup.
    and excessive SI use**, not against a determined attacker. The real
    security boundary is the **RLS model** (views + grants + policies) — which
    is why the final RLS audit (Phase 8) is mandatory, not optional.
-5. **Content = data, not JSX.** Collections/hubs/docs = typed data in
-   Supabase behind public read-only views; pages, internal links, sitemap,
+5. **Content = data, not template code.** Collections/hubs/docs = typed data
+   in Supabase behind public read-only views; pages, internal links, sitemap,
    JSON-LD derive from same source of truth; admin edits via WYSIWYG panel
    with server-side HTML sanitizer.
-6. **Verify every phase.** `bun run typecheck`, `bun run lint`,
-   `bun run build` green before next; staging before prod.
+6. **Verify every phase.** `cargo fmt --check`, `cargo clippy -D warnings`,
+   `cargo test --workspace` (golden + contract tests), islands
+   `node --test`, `cargo run -p xtask -- build` + `worker-build --release`
+   green and performance budgets met before next; staging before prod.
 7. **Docs discipline.** Maintain `docs/PROJECT_REFERENCE_ARCHITECTURE.md`,
    `docs/CI-CD-RULES.md`, `adr/ADR-000N.md` records for decisions.
 8. **Model: high capability, high reasoning effort (recommended).** Run this
@@ -1405,8 +1540,8 @@ Working decisions, not page decisions; none of them is the agent's to settle.
     provider is possible and recorded as a decision. (The provider is the
     owner's choice, `AGENTS.md` §7; the spend is owner gate #2.)
 
-Derive: design tokens (Tailwind v4 `@theme`: color ramps, fonts, radius,
-shadow, motion), type scale, spacing rhythm, layout concept (nav style, Main Character
+Derive: design tokens (CSS custom properties in `styles/tokens.css`: color
+ramps, fonts, radius, shadow, motion), type scale, spacing rhythm, layout concept (nav style, Main Character
 pattern, section rhythm, card style, footer), responsive + accessibility
 (contrast AA, keyboard nav, reduced motion). Carry the two scope decisions
 into the contract — the focus/comprehensive answer (section budget) and the
@@ -1428,9 +1563,10 @@ Supabase / DeepSeek) and wants to see their idea before any commitment. Ask:
 accounts? ~20–30 min, throwaway — nothing is created or charged."*
 
 **What it does** — a 100%-local, disposable prototype:
-1. Scaffold a throwaway Vite + React + Tailwind app in a temp folder (no repo,
-   no accounts, no cloud).
-2. **Dummy DB = flat files.** A small `dummy/` directory of JSON/TS modules
+1. Write a throwaway static page in a temp folder — plain HTML5, a small
+   hand-written stylesheet and, if needed, one vanilla ES module, opened from
+   any local static file server (no repo, no accounts, no cloud, no build).
+2. **Dummy DB = flat files.** A small `dummy/` directory of JSON files
    (`profile.json`, `content.json`, `sections.json`) exposing the SAME shape
    the real build reads: name, title, elevator_pitch, status, target stages;
    site content (headline, pitch, CTA…); section order.
@@ -1467,36 +1603,45 @@ time.
   database password, supply it via `SUPABASE_DB_PASSWORD` or the password
   created with the project. Without login, Step 3 fails with "Access token
   not found".
-- Local: newest Node LTS, newest Bun, git, newest Supabase CLI.
-- Repo cloned; `.env.local` PUBLIC vars only (`VITE_SUPABASE_URL`,
-  `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_TURNSTILE_SITE_KEY`), gitignored.
-  Secrets go to server storage (Supabase secrets / Wrangler secrets), never
-  `.env.local`.
+- Local: newest stable Rust via rustup (the `wasm32-unknown-unknown`
+  target, `rustfmt`, `clippy`), `worker-build`, newest Node LTS (Wrangler 4
+  and the islands tests only), newest Deno (edge functions), git, newest
+  Supabase CLI.
+- Repo cloned. Public configuration (Supabase project URL, publishable key,
+  Turnstile site key) is Worker configuration, never a secret. Secrets go to
+  server storage (Supabase secrets / `wrangler secret put`), never a local env
+  file and never `wrangler.jsonc`.
 
 ### Phase 1 — Scaffold
-- `bun create vite` (react-ts); add: `@tanstack/react-router
-  @tanstack/react-start @tanstack/router-plugin`, `@cloudflare/vite-plugin`,
-  `@tailwindcss/vite tailwindcss`, shadcn/ui (`bunx shadcn@latest init`),
-  `@supabase/supabase-js`, TipTap (admin).
-- Vite config: `react()`, `tailwindcss()`, `tanstackStart()`, `cloudflare()`
-  with SSR environment; `wrangler.jsonc`: worker name, `nodejs_compat`,
-  `preview` env (persistent workers.dev, noindex).
-- **Dependency source hygiene.** Resolve packages from the **public npm
-  registry** (`registry.npmjs.org`) only. Some SI/cloud scaffolds pin their
-  lockfile to a private package mirror or sandbox cache that GitHub Actions
-  runners cannot reach (403 on fresh `bun install`), which silently breaks CI
-  and any dependency bump (Dependabot fails). If you inherit such a lockfile,
-  re-home it to npmjs: add `.npmrc` with `registry=https://registry.npmjs.org/`,
-  regenerate the lockfile, and confirm `bun install --frozen-lockfile` is
-  green in CI. All runtime deps are public; there is no reason to depend on a
-  third-party mirror.
-- Gate: `bun install --frozen-lockfile`, `bun run typecheck`,
-  `bun run lint`, `bun run build` green; `bun run dev` serves app.
+- Cargo workspace with small crates: `site-model` (types), `site-render`
+  (route table + askama templates), `site-worker` (workers-rs: HTTP, cache,
+  headers, Supabase reads), `sanitizer` (HTML allowlist), `contracts`
+  (contract tests), `xtask` (build tooling). `rust-toolchain.toml` pins Rust
+  stable; `Cargo.lock` committed; every CI cargo call runs `--locked`.
+- Directories: `templates/` (layouts, partials, pages, admin — askama,
+  compiled and auto-escaped), `islands/<name>/` (vanilla ES modules, one
+  folder per island, tests beside them), `styles/` (`tokens.css`, `public/`,
+  `admin/`), self-hosted subset woff2 fonts, vendored third-party browser
+  code with its licence notes (the admin editor's ProseMirror-based core).
+- `xtask build` writes `dist/site` (hashed, minified assets) and
+  `dist/asset-paths.rs`, which `site-worker`'s `build.rs` embeds; no bundler,
+  no Node build step. A minimal `package.json` carries only Wrangler and the
+  islands' jsdom test dependency — no app dependencies.
+- `wrangler.jsonc`: worker name, `main` = the `worker-build` output, `build`
+  command `worker-build --release`, `assets` (`ASSETS` binding, directory
+  `dist/site`, `run_worker_first` for the HTML routes), the KV namespace for
+  the content version, a `preview` env (persistent workers.dev, noindex); no
+  `vars` holding anything secret-looking.
+- Gate: `cargo fmt --check`, `cargo clippy -D warnings`,
+  `cargo test --workspace`, islands `node --test`, `xtask build` and
+  `worker-build --release` green; `wrangler dev` serves the home page as
+  complete HTML with JavaScript disabled.
 
 ### Phase 2 — Design system (original layout)
 - Run questionnaire; tokens + layout sketch; user approval.
-- Tokens in `styles.css` (Tailwind v4 `@theme`), base styles,
-  `components.json` for shadcn.
+- Tokens in `styles/tokens.css` (CSS custom properties), base styles in
+  `styles/public/`, and a documented class contract that templates and
+  islands use — no utility framework.
 - Copying reference layout allowed, advised against. Guide user toward
   original design; re-derive from questionnaire if drifting to copy.
 
@@ -1590,23 +1735,16 @@ time.
   contact surface, footer — approved design system only.
 - Responsive (mobile-first) + accessible (contrast AA, focus states,
   `prefers-reduced-motion`).
-- **Code-split below-the-fold sections, and fix anchor navigation for them.**
-  Lazy-mounting heavy sections (footer, long lists) on scroll keeps the entry
-  chunk small, but it breaks native `#hash` anchors and scroll-to-section
-  links: the target element is not mounted yet, and hydration can also swap
-  out the server-rendered copy until the chunk loads — so a link to a footer
-  block (e.g. "Download CV" / "Contact") only works after the page has been
-  scrolled through. Wherever you defer a section, give the mechanism two
-  parts: (1) each deferred section declares the anchor ids it renders; (2) a
-  small shared driver routes a hash (URL load or in-page link) to the owning
-  section, forces it to mount immediately, then scrolls once the element
-  actually exists (e.g. a `MutationObserver`), re-asserting after layout
-  settles. Route every scroll-to-section click through that driver rather
-  than assuming the element is present. This is a common, easy-to-miss bug
-  that a fresh install reproduces on first load only.
-- Gate: typecheck/lint/build green; browser check desktop + mobile;
-  cold-load anchor test — every advertised `#anchor` opened in a fresh
-  context lands on its section on first load, desktop and mobile.
+- **Server-rendered sections, native anchors.** Every section is in the
+  first HTML response, so native `#hash` anchors and scroll-to-section links
+  work on first load with no script. An island only enhances a section that
+  already works without it; it never removes, re-renders or delays a section
+  an anchor points at. Heavy media below the fold uses native lazy loading
+  (`loading="lazy"`), not deferred markup.
+- Gate: Rust gate + islands tests green; browser check desktop + mobile,
+  JavaScript on and off; cold-load anchor test — every advertised `#anchor`
+  opened in a fresh context lands on its section on first load, desktop and
+  mobile.
 
 ### Phase 5 — Content collections + knowledge base
 - Typed block model: `p`, `h2`, `h3`, `list`, `steps`, `table`, `checklist`,
@@ -1617,7 +1755,14 @@ time.
   runtime renders from Supabase, seed modules for empty-DB population only.
 - Hub/doc routes with server-side related-link resolution (direct + backlinks
   + tag matches, ~6 limit); nav uses lightweight summaries.
-- Admin: WYSIWYG editor (TipTap), KB image library, related-pages picker
+- Rendering: the Worker reads the public views/RPCs server-side and renders
+  each page from askama templates; rich HTML passes the `sanitizer` crate
+  before it is emitted. Rendered pages are cached through the Workers Cache
+  API under keys carrying the content version from KV; a content change
+  bumps the version through the Worker's HMAC-signed, rate-limited purge
+  endpoint, so the next request renders fresh.
+- Admin: WYSIWYG editor island (vendored ProseMirror-based code, licence
+  notes beside it, no CDN), KB image library, related-pages picker
   (live catalog), SI tag / FAQ-label / content generation via DeepSeek edge
   functions; server-side HTML sanitizer on all rich content.
 - Gate: hub + doc pages render from DB; admin create/edit/publish works;
@@ -1712,8 +1857,8 @@ time.
 - **Holiday banners**: recurring seasonal banners, dismissal logic.
 - **Machine-readable routes**: `/llms.txt` + `/llms-full.txt`, `sitemap.xml`
   (dynamic from catalog), `robots.txt` (noindex admin/auth/staging),
-  `openapi.json`, `Accept: text/markdown` negotiation (SSR returns Markdown
-  for SI crawlers, canonical URL logic), `.well-known/` SI-discovery
+  `openapi.json`, `Accept: text/markdown` negotiation (the Worker returns
+  Markdown for SI crawlers, canonical URL logic), `.well-known/` SI-discovery
   surfaces (`si.txt`, `llms.txt`, `agent-card.json`, `agent-skills`,
   `api-catalog`). **JSON-LD (schema.org) derived from the same data**: root
   graph `Person` + `WebSite` (stable `@id` anchors + social image),
@@ -1735,50 +1880,66 @@ time.
   non-admin tokens (401/401/403) and have no pre-auth return path.
 
 ### Phase 7 — Deploy (GitHub Actions, staging first)
-- Workflows: `ci.yml` + `cloudflare-migration.yml` (build/typecheck/lint/test
-  + dry-run + fail-closed SSR smoke with placeholder env), `deploy.yml`,
-  `rollback.yml`, `apply-migration.yml`, plus optional
-  `cloudflare-preview.yml` (branch-restricted `workflow_dispatch` preview:
-  public build vars only, build + `wrangler deploy --dry-run` + deploy to a
-  workers.dev preview URL, noindex; a **build-validation surface only** —
-  dispatch restricted to the deploy branch, never the link the owner is
-  given, never a staging substitute; staging covers the same ground).
+- Workflows (full contracts in `references/deploy.md` §3–§4): `ci.yml`
+  (Rust gate, islands `node --test`, budgets, `xtask build` +
+  `worker-build --release`, secret scan of the build output,
+  `wrangler deploy --dry-run` for both targets, `xtask verify-built-worker`
+  fail-closed smoke with placeholder public env); `security.yml` (gitleaks,
+  cargo-deny, semgrep, zizmor); `deploy.yml` (Worker only); `rollback.yml`
+  (Worker); `edge-functions.yml` (owner-gated function deploy);
+  `apply-migration.yml`; `backup.yml`. Staging is the one persistent preview
+  worker — no per-branch preview workflow.
 - `deploy.yml`: **staging** auto-deploys on push to deploy branch (docs-only
-  paths ignored): build; `scripts/patch-wrangler.mjs preview`;
-  `wrangler deploy` (persistent preview worker, workers.dev, noindex); live
-  smoke; blue/green parity vs prod; the edge-function deploy
-  (`scripts/deploy-edge-functions.sh`, `--no-verify-jwt`) against the
-  **staging project**, so the function set is exercised there first.
-  **production** = `workflow_dispatch`
-  against protected `production` environment (required reviewers; branch
-  restriction): build; patch (prod); `wrangler deploy` (custom domains apex
-  + `www`, `www` 301 to apex worker-side); smoke; the edge-function deploy
-  against the **production project** (`--no-verify-jwt`); live
-  CORS check; human browser checklist. The same migration and the same
-  function artifact are promoted through both environments — there is no
-  environment-specific build.
-- **Script contracts** (write these to spec, all CI-wired):
-  `patch-wrangler.mjs <preview|prod>` — patches `dist/server/wrangler.json`:
-  preview → workers.dev + noindex + `*-preview` name; prod →
-  `workers_dev=false` + custom domains. `smoke-test-live.mjs` — `BASE_URL`,
-  optional `EXPECT_NOINDEX=true`; asserts every route 200 and (when
-  expected) `x-robots-tag: noindex`; exit codes 0/1/2 (pass/fail/missing
-  env). `verify-public-parity.mjs` — `BLUE_URL` (default prod) vs
-  `GREEN_URL`; fetches the core route list on both and compares HTML;
-  skips routes absent in either environment (e.g. `/admin`, `/auth`);
-  exit codes 0/1/2 (parity/mismatch/missing env).
-  `verify-cors-live.mjs` — per-edge-function live CORS check against the
-  committed allowlist + Turnstile allow-header state (absent on
-  `chat`/`analyze-jd`, present on `generate-cv`); exit codes 0/1/2
-  (pass/fail/missing env), and a non-zero exit **fails the deploy job** —
-  it is a required step, never a warning. `verify-built-worker.mjs`
-  — wrangler test harness over the built worker: health endpoint must
-  return 200 `application/health+json` with `{"status":"pass"}`, and SSR
-  must fail closed (5xx, no stale content) when Supabase is unreachable
-  (CI passes an RFC-reserved `.invalid` host). `deploy-edge-functions.sh` —
+  paths ignored): deploy-input check (`.github/ci/worker-secrets.sh check`,
+  KV id present); `xtask build`; `worker-build --release`;
+  `xtask deploy-config preview`; `wrangler deploy --dry-run`;
+  `wrangler deploy` (persistent preview worker, workers.dev, noindex);
+  Worker secrets (`worker-secrets.sh push`); live smoke
+  (`xtask smoke-test-live`, `EXPECT_NOINDEX=true`); blue/green parity vs
+  prod (`scripts/verify-public-parity.mjs`). **production** =
+  `workflow_dispatch` against protected `production` environment (required
+  reviewers; branch restriction): the same build; build provenance attested;
+  `xtask deploy-config prod`; `wrangler deploy` (custom domains apex +
+  `www`, `www` 301 to apex worker-side); Worker secrets; smoke; read-only
+  `xtask verify-cors-live` and `xtask verify-edge-ingress`; human browser
+  checklist. The Worker deploy never changes Supabase.
+- **Edge functions — their own owner-gated step.** `edge-functions.yml`
+  (`workflow_dispatch`, `target: staging|production`, protected environment
+  per target) runs `scripts/deploy-edge-functions.sh` against the
+  **staging project** first and the **production project** only after the
+  staged set was exercised; it is never triggered by `deploy.yml`. When
+  functions change, the Worker (holding the ingress secret) deploys first.
+  The same migration and the same function artifact are promoted through
+  both environments — there is no environment-specific build.
+- **Script contracts** (write these to spec, all CI-wired; the `xtask`
+  subcommands run as `cargo run --locked -q -p xtask -- <name>`):
+  `xtask build` — writes `dist/site` + `dist/asset-paths.rs`, assets before
+  `worker-build`; fails on a broken class contract, an inline script without
+  a CSP hash, or an asset over budget. `xtask deploy-config <preview|prod>`
+  — writes the git-ignored `wrangler.deploy.json`: preview → workers.dev +
+  noindex + `*-preview` name; prod → `workers_dev=false` + custom domains; a
+  placeholder KV id fails closed. `xtask smoke-test-live` — `BASE_URL`,
+  optional `EXPECT_NOINDEX=true`; asserts every route 200 with the full
+  security-header set (error responses included) and (when expected)
+  `x-robots-tag: noindex`; exit codes 0/1/2 (pass/fail/missing env).
+  `verify-public-parity.mjs` — `BLUE_URL` (default prod) vs `GREEN_URL`;
+  compares the sitemap routes on both; skips routes absent in either
+  environment (e.g. `/admin`, `/auth`); exit codes 0/1/2
+  (parity/mismatch/missing env). `xtask verify-cors-live` —
+  per-edge-function live CORS check against the committed allowlist +
+  Turnstile allow-header state (absent on `chat`/`analyze-jd`, present on
+  `generate-cv`); exit codes 0/1/2, and a non-zero exit **fails the deploy
+  job** — it is a required step, never a warning.
+  `xtask verify-edge-ingress` — every proxied function accepts the Worker's
+  ingress credential. `xtask verify-built-worker` — wrangler test harness
+  over the built Worker: health endpoint must return 200
+  `application/health+json` with `{"status":"pass"}`, and server rendering
+  must fail closed (5xx, no stale content) when Supabase is unreachable (CI
+  passes an RFC-reserved `.invalid` host). `deploy-edge-functions.sh` —
   loops `supabase/functions/*/index.ts`, skips `_shared`, deploys with
-  `--no-verify-jwt`, idempotent, oversized bundle (413) → **fail the run**
-  (a partially deployed function set is an inconsistent release).
+  `--no-verify-jwt`, idempotent, records each function's hash in the release
+  manifest, oversized bundle (413) → **fail the run** (a partially deployed
+  function set is an inconsistent release).
 - Auth: API tokens (repo secrets): `CLOUDFLARE_API_TOKEN`,
   `CLOUDFLARE_ACCOUNT_ID` (variable), `SUPABASE_ACCESS_TOKEN` (PAT). Phase 0
   runbook documents creation; jobs fail fast when missing. Local
@@ -1800,9 +1961,10 @@ time.
 - Rollback: the run report carries the live version id before every
   production deploy. The runbook, in order — identify the last known-good
   version id from the run report → dispatch `rollback.yml` with that id (it
-  restores that Worker version **and** re-deploys that release's function set
-  from the release manifest, so the whole release rolls back together) → live
-  smoke + parity → record the
+  restores that Worker version) → if the release also changed functions, the
+  owner dispatches `edge-functions.yml` at the previous release's function
+  set from the release manifest, so the whole release rolls back together →
+  live smoke + parity → record the
   run and name what was not undone. Declare the rollback successful only
   after the smoke passes; if it still fails, go to the recovery path
   instead of rolling further back. A release whose manifest is missing a
@@ -1817,10 +1979,12 @@ time.
   the SI endpoints behind the trusted ingress, plus the global budget,
   per-endpoint concurrency cap, maximum output size and circuit breaker in
   front of the provider; CORS allowlist (prod domains + staging only); full
-  header suite (HSTS 180d, `preload` only with a ≥1-year `max-age`; CSP no
-  `unsafe-inline` in `script-src` via per-response nonce
-  + `<meta property="csp-nonce">`, with `style-src 'unsafe-inline'` only while
-  React inline styles need it; `frame-ancestors 'none'` on every HTML response,
+  header suite (HSTS 180d, `preload` only with a ≥1-year `max-age`; strict CSP
+  from the Worker — `default-src 'none'`, no `unsafe-inline` anywhere, the
+  inline theme-boot script allowed by its build-time `sha256-` hash (`xtask
+  build` fails on an inline script without one), no inline event handlers or
+  `javascript:` URLs in templates; `frame-ancestors 'none'` on every HTML
+  response,
   `X-Content-Type-Options: nosniff`;
   `Referrer-Policy: strict-origin-when-cross-origin`; `Permissions-Policy`;
   `X-Frame-Options` as the legacy backstop); 405/415 guards on edge functions;
@@ -1837,7 +2001,7 @@ time.
   additions, every third-party action pinned to a full commit SHA (**never** a
   tag), SAST (CodeQL or equivalent) and a workflow-security analyzer (`zizmor`
   or equivalent) in CI, signed provenance for the built artifacts verified
-  before deploy, and the bundle/artifact secret scan run against what ships,
+  before deploy, and the artifact secret scan run against what ships,
   not only the source tree; test application rendering under the tightened
   policy **before** enforcing it — the owner's pages, the KB hub/detail, the
   admin WYSIWYG and the error pages must render with no style breakage and no
@@ -1940,25 +2104,25 @@ time.
 
 ## Verification checklist (run at end)
 
-- [ ] `bun run typecheck && bun run lint && bun run test && bun run build` green
+- [ ] `cargo fmt --check && cargo clippy -D warnings && cargo test --workspace`, islands `node --test`, `cargo run -p xtask -- build` and `worker-build --release` green; performance budgets (`budgets.json`) met
 - [ ] **Final RLS audit passed (DATABASE_SCHEMA.md §12 A–H)** — RLS enabled on all 23 tables; policy inventory (F) has no permissive non-admin policy on admin/private tables; authenticated non-admin probe (G2) fails on private reads and admin writes; the admin probe (G3) reads the admin tables and `abuse_alerts` successfully, with `admin_audit` read-only; anon base-table `SELECT` denied on every table (registries and `cv_settings` included — public reads go through the views); anon write denied on ALL tables; views read-only for API roles; RPC EXECUTE grants clean; the retention-sweep indexes exist and no policy calls `is_admin()` bare (H)
 - [ ] **Service-role auth test passed** — for every service-role endpoint (the four admin functions plus `chat`, `analyze-jd`, `generate-cv`, `get-contact`, `sitemap`, `abuse-alert`) the eight-case matrix (no token, forged, expired, non-admin, revoked-admin, valid admin, unsupported method, malformed body) is recorded per release; the four admin functions reject no/forged/non-admin tokens (401/401/403) and accept the admin token (signature-verified); plus the ordering cases — `OPTIONS` returns the preflight without a token, and a tokenless non-`OPTIONS` request returns 401 even for an unsupported method (no handler path precedes the auth check)
 - [ ] **IP-header trust test**: the spoofed `cf-connecting-ip`/`x-forwarded-for` burst is sent **through the trusted ingress** and does NOT bypass the rate limit on chat/analyze-jd (loop past the cap with rotating fake headers); a direct call to the function URL without the ingress secret is rejected (`401`/`403`) and never reaches the rate-limit key; a distributed-source variant from several source networks with the headers rotated still keys on the real address; no code path reads `x-forwarded-for` at all (grep the functions), and a request without the header the Worker sets fails closed instead of sharing an attacker-chosen bucket
 - [ ] **Prompt-injection test**: injected instructions in a JD / chat question do not leak the system prompt or private SI context; tool-oriented, fragmented, encoded, indirect and multi-turn payloads are tested too, and a replay of each **through the cache** is retested rather than assumed clean
 - [ ] **Sanitizer test**: `<script>`, `<img onerror=…>`, `javascript:` hrefs, `<iframe>` and `data:` URIs all stripped; the adversarial corpus (mutation-XSS, encoding, namespace transitions) is fuzzed with malformed and namespace-transitioning markup, not only the named payloads, and re-runs after any editor, parser, renderer or allowlist change
-- [ ] **No secret shapes in the bundle**: `sk-`, `sb_secret_`, Turnstile `0x3…` all absent from `dist/`
+- [ ] **No secret shapes in what ships**: `sk-`, `sb_secret_`, Turnstile `0x3…` all absent from `dist/site` and the built Worker
 - [ ] Anon client: reads public views/RPCs, writes nothing
 - [ ] Turnstile: missing token = 403; dummy token = `invalid-input-response`; happy path OK; `siteverify` on the `POST` only, with the short-lived single-use signed download token on `GET`/`HEAD` — every method gated server-side, no `GET` bypass and no challenge in a URL
-- [ ] SI endpoints: rate limit 429 after burst; input caps enforced; no key in browser bundle; the global token/cost budget, per-endpoint concurrency cap, maximum output size and circuit breaker sit in front of the provider, and a budget or breaker trip alerts immediately rather than waiting for the 15-minute run
+- [ ] SI endpoints: rate limit 429 after burst; input caps enforced; no key in anything sent to the browser; the global token/cost budget, per-endpoint concurrency cap, maximum output size and circuit breaker sit in front of the provider, and a budget or breaker trip alerts immediately rather than waiting for the 15-minute run
 - [ ] Content: hub + doc pages render from DB; admin WYSIWYG + images + related pages work; sanitizer strips disallowed markup; images at or below the tracking-pixel dimensions (≤2×2) are rejected at sanitize time, a failed upload is quarantined rather than stored, and every upload, replacement and deletion is recorded with actor, object, timestamp and request id
 - [ ] Staging + prod both 200; staging noindex; www = 301 apex
 - [ ] llms.txt / llms-full.txt / sitemap.xml / robots.txt / openapi.json 200
-- [ ] Security headers live: CSP rotating `nonce-…`, no `'unsafe-inline'` in `script-src` (with `style-src 'unsafe-inline'` only while React inline styles need it); `frame-ancestors 'none'` on **every** HTML response — SSR, static and error pages alike — proven by an automated live header assertion over every route including the error responses (5xx/404), not only the core route list; HSTS 180d (`preload` only with a ≥1-year `max-age` and every subdomain on HTTPS); `nosniff`; `Referrer-Policy`; `Permissions-Policy`; `X-Frame-Options` on non-SSR responses; the nonce actually matches the hydration scripts
+- [ ] Security headers live: CSP with `default-src 'none'`, no `'unsafe-inline'`, and a `sha256-` hash for every inline script the Worker emits (the theme-boot script) and nothing else; `frame-ancestors 'none'` on **every** HTML response — rendered, static and error pages alike — proven by an automated live header assertion over every route including the error responses (5xx/404), not only the core route list; HSTS 180d (`preload` only with a ≥1-year `max-age` and every subdomain on HTTPS); `nosniff`; `Referrer-Policy`; `Permissions-Policy`; `X-Frame-Options`; case and trailing-slash URL variants answer `301` to the canonical URL; no CSP violation reports with the islands running
 - [ ] **Availability**: the public read paths target 99.9% monthly availability, the degraded read-only mode (signed, sanitized, published rows only, served with `noindex`) is the authorised exception, and the external synthetic check — the health endpoint plus one public route, run from outside Cloudflare, at least every 15 minutes — is configured and firing
 - [ ] Edge functions: wrong method = 405 + `Allow`; non-JSON body = 415
-- [ ] CI: secret + dependency scanning enabled and enforced; no key material in git history; the supply-chain evidence is present — SBOM (CycloneDX or SPDX) per release, dependency-review blocking vulnerable additions on every pull request, every third-party action pinned to a full commit SHA (never a tag), SAST (CodeQL or equivalent) and a workflow-security analyzer (`zizmor` or equivalent) in CI, signed provenance for the built artifacts verified before deploy, and the bundle/artifact secret scan run against what ships
+- [ ] CI: secret + dependency scanning enabled and enforced; no key material in git history; the supply-chain evidence is present — SBOM (CycloneDX or SPDX) per release, dependency-review blocking vulnerable additions on every pull request, every third-party action pinned to a full commit SHA (never a tag), SAST (CodeQL or equivalent) and a workflow-security analyzer (`zizmor` or equivalent) in CI, signed provenance for the built artifacts verified before deploy, and the artifact secret scan run against what ships
 - [ ] **MFA status checked and recorded** — MFA enabled on GitHub, Cloudflare, Supabase and DeepSeek (phishing-resistant where the provider offers it); the **Supabase-hosted admin login carries TOTP MFA with `aal2` enforced in the policies** (Basic MFA is included on the free plan — only phone MFA is paid), so there is no MFA acceptance to make; any change to `app_metadata.role`, password, MFA enrolment or account status revokes the affected sessions and signs the user out, and the access-token lifetime is the documented `[auth] jwt_expiry`; signup stays disabled with a user-id allowlist and the reset mailbox itself has MFA, recorded in `docs/PROJECT_REFERENCE_ARCHITECTURE.md`
-- [ ] No secrets in browser bundle; `.env.local` gitignored; nothing secret committed
+- [ ] No secrets in `dist/site` or the built Worker; `wrangler.jsonc` has no secret-looking `vars`; local env files gitignored; nothing secret committed
 - [ ] Backups configured — daily (14 days), weekly (8 weeks) and monthly (12 months) tiers of `supabase db dump` + Storage export held off the Supabase platform, with versioning or immutable retention at the destination and deletion/policy-change alerts; a restore verified at least monthly (not just once), and the recovery-point/recovery-time objectives recorded
 - [ ] Layout per approved questionnaire — original unless user chose copy
 - [ ] Docs + ADRs up to date
@@ -1992,7 +2156,8 @@ build is not done.
    preflight without a token, and a tokenless non-`OPTIONS` request returns
    401 even for an unsupported method (no handler path precedes the auth
    check).
-4. **Secrets + bundle scan.** No secret-shaped strings in `dist/`; nothing
+4. **Secrets + artifact scan.** No secret-shaped strings in `dist/site` or
+   the built Worker; nothing
    secret in git history.
 5. Report the result plainly: **PASS** (state what you verified, with counts)
    or list each deviation as blocker/major/minor with its fix. Do not mark

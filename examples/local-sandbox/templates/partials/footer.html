@@ -1,0 +1,29 @@
+<footer class="site-footer">
+<div class="container footer-grid">
+<div>
+<p class="footer-name">{{ layout.person.full_name }}</p>
+<p class="footer-brand">{{ layout.person.brand }}</p>
+<p class="footer-social">
+<a href="{{ layout.person.github }}" aria-label="Code (placeholder for GitHub)">Code</a>
+<a href="{{ layout.person.linkedin }}" aria-label="Social (placeholder for LinkedIn)">Social</a>
+<a href="mailto:{{ layout.person.email }}" aria-label="Email">Email</a>
+</p>
+</div>
+<nav aria-label="Footer">
+<p class="eyebrow">Explore</p>
+<ul class="footer-links">
+<li><a href="/">Home</a></li>
+<li><a href="/cv">CV</a></li>
+<li><a href="/contact">Ask SI</a></li>
+{% for c in layout.collections %}
+<li><a href="/{{ c.slug }}">{{ c.title }}</a></li>
+{% endfor %}
+</ul>
+</nav>
+<div>
+<p class="eyebrow">Fine print</p>
+<p class="fine-print">This is an interactive-portfolio <strong>demo</strong> using placeholder data (identity, testimonials, roles are fictional). All content is for demonstration. No real email or phone is shown here.</p>
+</div>
+</div>
+<p class="footer-bottom">© {{ layout.person.full_name }}. Built with the interactive-portfolio skill.</p>
+</footer>

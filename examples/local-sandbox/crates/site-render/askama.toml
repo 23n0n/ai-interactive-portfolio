@@ -1,0 +1,4 @@
+# askama reads this file from the crate that derives templates; `dirs` is relative to this crate.
+[general]
+dirs = ["../../templates"]
+whitespace = "preserve"

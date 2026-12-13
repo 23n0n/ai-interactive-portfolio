@@ -13,9 +13,11 @@ must say which check proved it.
 
 1. A section on the public site with four required inputs (name, e-mail, subject, message) and one
    optional one (phone), a Cloudflare Turnstile widget, a submit button and a short privacy note.
-2. `POST /api/public/contact` on the site's own origin; the Worker proxies it to the `contact`
-   edge function and attaches the trusted ingress secret (`references/secure.md` §7, Ingress).
-3. The function verifies the challenge, validates and caps every field, stores the message, sends
+2. A plain HTML `<form method="post">` works without JavaScript; a small island upgrades it to a
+   `fetch` with inline field errors. Both post to `POST /api/public/contact` on the site's own
+   origin, a route of the Worker itself — the mail binding lives there
+   (`references/secure.md` §7, Ingress, for the shared-secret boundary toward edge functions).
+3. The route verifies the challenge, validates and caps every field, stores the message, sends
    one e-mail to the owner and answers with a small JSON body.
 4. The admin console lists stored messages, shows them, and lets the owner delete one.
 
@@ -40,7 +42,9 @@ are server-side constants; a form that accepts them is an open relay.
 - RLS on, **no anon policy, no authenticated policy**. Reads and updates go through the admin panel
   with the admin role; the restrictive `aal2` policy from `DATABASE_SCHEMA.md` §13 applies, so an
   `aal1` admin session cannot read the inbox either.
-- The insert comes from the edge function with the service key; the browser never writes this table.
+- The insert comes from the server side with the service key, held only as a Worker secret (or by
+  the edge function the route calls through the ingress — record the choice in an ADR); the browser
+  never writes this table.
 - Store the message body, not an IP address. If a rate-limit key is needed for an alert, store a
   salted hash next to the alert, never in this table (`DATABASE_SCHEMA.md` §2.3).
 - Retention: delete rows older than the period the privacy note states (default 12 months) with the

@@ -29,8 +29,9 @@ directory. That is the whole list. No adapter, wrapper, plugin or integration is
    `manifest.md` and the latest run report (`references/state-layout.md`). If a site already exists,
    resume from those files — never from chat memory (`AGENTS.md` §10).
 3. **Run the six stages in order** (`AGENTS.md` §3): Intake, Design, Build, Publish, Distribute,
-   Operate. The stage gates (`bun install --frozen-lockfile`, `bun run typecheck`,
-   `bun run lint`, `bun run build`, migrations, smoke tests) are yours to run and show.
+   Operate. The stage gates (`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`,
+   `cargo run -p xtask -- build`, the islands' `node --test`, migrations, smoke tests) are yours to
+   run and show.
 4. **Load references by stage, never all at once** (`AGENTS.md` §8). The design conversation does
    not load the schema; schema work does not load the deploy guide.
 5. **Stop at the four owner gates and only those four** (`AGENTS.md` §4): the design contract,
@@ -99,9 +100,10 @@ steps your runner documents. The exact setting names are confirmed at connect ti
 Do these in order. Versions and flags come from the runner's own documentation — this list fixes
 the sequence, not the exact commands.
 
-1. **Install the runtime the runner needs.** Tooling targets the **newest Node.js
-   LTS**; a chosen runner may need that or something else, so take the version from its install
-   docs. Example commands:
+1. **Install the runtime the runner needs.** The site's own toolchain is Rust (via rustup) plus the
+   **newest Node.js LTS** for Wrangler and the islands' tests (`references/build.md` §1); a chosen
+   runner may need Node or something else, so take its version from its install docs. Example
+   commands:
 
    ```sh
    # One example among many — macOS/Homebrew. Replace with your platform's method.
@@ -156,8 +158,9 @@ Two different keys are easy to conflate:
 - **They are separate.** The agent's key runs the build; the site's key runs the owner's product.
   A harness whose model is cheap does not license swapping the site's provider — the owner chooses
   that provider (`AGENTS.md` §6.4, §7).
-- **Neither belongs in browser build variables.** The gitignored `.env.local` holds public `VITE_`
-  values only and ships to the browser; no agent key and no site secret goes there.
+- **Neither belongs in a build input.** The site has no build-time variables: its secrets are Worker
+  secrets and Supabase function secrets, and local runs read a gitignored `.dev.vars`; no agent key
+  and no site secret goes into the repository, `dist/` or a template.
 - **Neither is committed or pasted.** Not in the repository, not in `ad-home/`, not in chat or
   logs (`references/secure.md`).
 
@@ -232,7 +235,7 @@ a requirement.
 |---|---|---|
 | **Read files** | Reading `AGENTS.md` and the references — the contract *is* prose | The runner cannot run the distro. Switch runner or work by hand (§3). |
 | **Write files** | `ad-home/` records, the site scaffold, content, migrations | No records and no build. A runner that cannot write cannot build a site; switch runner or work by hand. |
-| **Run shell commands** | Every stage gate: install, typecheck, lint, build, migrations, probes, deploys | Not a runner for this distro. At best it can advise a human who runs the commands — in which case the human is the runner (§3). Never report a stage as passed. |
+| **Run shell commands** | Every stage gate: install, fmt, clippy, tests, build, migrations, probes, deploys | Not a runner for this distro. At best it can advise a human who runs the commands — in which case the human is the runner (§3). Never report a stage as passed. |
 | **Spawn subagents** | Parallel work; the independent fresh-session security review at Stage 6 (`AGENTS.md` §3, Stage 6) | Slower, not blocked. Do the work sequentially inline. The Stage 6 review done in the same session is a second pass, not an independent review — say so in the run report. |
 | **Persistent workspace** | Restart reconciliation; a site lives for months (`AGENTS.md` §10) | If the workspace is ephemeral, `ad-home/` must live on durable storage the next session can read. If nothing is durable, the site cannot be resumed — say so before building. |
 

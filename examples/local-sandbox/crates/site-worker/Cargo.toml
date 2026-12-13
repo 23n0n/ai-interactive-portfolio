@@ -1,0 +1,19 @@
+[package]
+name = "site-worker"
+description = "Cloudflare Worker (workers-rs): canonical redirects, security headers, server-side render"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# Normal dependencies are the wasm graph: keep them lean. xtask never becomes one.
+[dependencies]
+site-render.workspace = true
+worker.workspace = true
+
+[lints]
+workspace = true

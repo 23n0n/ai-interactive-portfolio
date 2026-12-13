@@ -1,0 +1,17 @@
+{% extends "layouts/base.html" %}
+{% block main %}
+<div class="container container--md page">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true"> / </span><span aria-current="page">{{ collection.title }}</span></nav>
+<h1 class="h1">{{ collection.title }}</h1>
+<p class="lead">{{ collection.description }}</p>
+<div class="grid grid--2 grid--spaced">
+{% for d in collection.docs %}
+<a class="card card--link" href="/{{ collection.slug }}/{{ d.slug }}">
+<h2 class="card__title">{{ d.title }}</h2>
+<p class="muted">{{ d.description }}</p>
+<p class="tags">{% for t in d.tags %}<span class="tag tag--soft">{{ t }}</span>{% endfor %}</p>
+</a>
+{% endfor %}
+</div>
+</div>
+{% endblock %}

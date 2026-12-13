@@ -96,9 +96,10 @@ names are load-bearing.
 
 ### Route files are lowercase on disk
 
-- **Route filenames are lowercase on disk.** An uppercase route file such as `LLMS[.]txt.tsx` makes
-  the TanStack route generator drop `/llms.txt`. After adding or renaming machine-readable routes,
-  check `git diff src/routeTree.gen.ts` and confirm the route is present.
+- **Route paths are lowercase in the route table and on disk.** The Worker canonicalises case by a
+  `301`, so a mixed-case entry (`/LLMS.txt`) would never match the lowercase request. After adding
+  or renaming a machine-readable route, run the route-table contract test and the live smoke
+  (`xtask smoke-test-live`) and confirm the route is listed and answers `200`.
 - This applies to every surface here: `llms.txt`, `llms-full.txt`, `sitemap.xml`, `robots.txt`,
   `openapi.json`.
 
@@ -221,8 +222,8 @@ layer is built, and again after content changes. Every item is a check with evid
       certification, a speaking entry and an article doc; `@id` anchors are stable across pages.
 - [ ] **The surfaces match the visible page**: the name, title, pitch and doc text in `llms.txt`,
       JSON-LD and the sitemap are the same strings the visitor sees.
-- [ ] Route files for the machine-readable surfaces are **lowercase on disk**, and
-      `git diff src/routeTree.gen.ts` shows the routes are generated.
+- [ ] Routes for the machine-readable surfaces are **lowercase in the route table**, and the
+      contract test plus the live smoke show each one answering `200`.
 - [ ] **Language surfaces match the recorded mode** — bilingual site: `hreflang`/alternate links are
       reciprocal (including `x-default`), `<html lang>` matches each page, and no translated page is
       a hand-written copy of the other language.

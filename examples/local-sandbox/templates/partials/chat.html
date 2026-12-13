@@ -1,0 +1,14 @@
+{#- Demo SI chat. Works without JavaScript: the form submits `q` and the server renders the canned
+    answer. The chat island (islands/chat) answers in place instead when it runs. -#}
+<section class="chat" id="chat" data-island="chat" aria-labelledby="chat-title">
+<div class="chat__bar"><span class="chat__title" id="chat-title">Ask SI about Zygfryd</span><span class="chat__note">demo — no real data</span></div>
+<div class="chat__log" aria-live="polite">
+<p class="chat__msg chat__msg--si">{{ chat.greeting }}</p>
+{% if let Some(q) = chat.question %}<p class="chat__msg chat__msg--user">{{ q }}</p>{% endif %}
+{% if let Some(a) = chat.answer %}<p class="chat__msg chat__msg--si">{{ a }}</p>{% endif %}
+</div>
+<form class="chat__form" method="get" action="{{ chat.action }}#chat">
+<input class="chat__input" type="text" name="q" maxlength="200" required placeholder="Try: what are his skills?" aria-label="Chat message" autocomplete="off">
+<button class="btn btn--si" type="submit">Send</button>
+</form>
+</section>

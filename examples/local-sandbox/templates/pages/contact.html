@@ -1,0 +1,16 @@
+{% extends "layouts/base.html" %}
+{% block main %}
+<div class="container container--md page">
+<h1 class="h1">Talk to me (or my demo SI)</h1>
+<p class="lead">Prefer a robot? Ask the assistant below. Prefer a human? Email or find me on social — both point at placeholders in this demo.</p>
+<div class="spaced">
+{% include "partials/chat.html" %}
+</div>
+<div class="grid grid--3 spaced">
+<a class="card card--link contact-card" href="mailto:{{ person.email }}"><span class="eyebrow">Email</span><span>{{ person.email }}</span></a>
+<a class="card card--link contact-card" href="{{ person.github }}"><span class="eyebrow">GitHub</span><span>placeholder</span></a>
+<a class="card card--link contact-card" href="{{ person.linkedin }}"><span class="eyebrow">LinkedIn</span><span>placeholder</span></a>
+</div>
+<p class="notice spaced"><strong>Placeholder notice:</strong> {{ person.full_name }} is a fictional persona used to demo the interactive-portfolio skill. Email, socials and testimonials are placeholders to be replaced before a real launch.</p>
+</div>
+{% endblock %}

@@ -1,17 +1,13 @@
-node_modules
-dist
-dist-ssr
-*.local
-.env
-.env.local
-.env.*.local
-.npmcache
-.npmlogs
-.buntmp
-.buninstall
-.buncache
+# Cargo and worker-build output
+target/
+crates/site-worker/build/
+# xtask build output (dist/site, dist/asset-paths.rs)
+dist/
+# Wrangler local state and local-only variables
+.wrangler/
+.dev.vars*
+node_modules/
 *.log
 .DS_Store
-
-# TypeScript build info
-*.tsbuildinfo
+.env*
+*.local

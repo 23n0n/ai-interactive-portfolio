@@ -18,6 +18,7 @@
 
 ## Stack decisions
 - stack: frozen reference stack (unchanged)
+- versions: Rust 1.100.1, worker 0.9.0, askama 0.16.1, worker-build 0.9.0, Wrangler 4
 - deviations: none
 - model/tooling notes: none
 

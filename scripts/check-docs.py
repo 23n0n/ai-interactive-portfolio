@@ -35,8 +35,7 @@ DISTRIBUTION_ROOTS = {
 # in the site's own repository, so their names are deliberately absent from this
 # tree. Anything else under `scripts/` still has to exist.
 SITE_SCRIPTS = {
-    "audit-rls.mjs", "patch-wrangler.mjs", "smoke-test-live.mjs", "verify-public-parity.mjs",
-    "verify-cors-live.mjs", "verify-built-worker.mjs", "deploy-edge-functions.sh",
+    "audit-rls.mjs", "verify-public-parity.mjs", "deploy-edge-functions.sh",
 }
 
 # Development-node artifacts: planning documents, internal task ids, private
@@ -291,13 +290,9 @@ SUPERSEDED_CLAIMS = [
     ("no function-level staging", None,
      "the function set is promoted through the staging project first"),
     ("no function-level rollback", None,
-     "rollback.yml re-deploys the previous release's function set in one dispatch"),
+     "the previous release's function set is re-deployed by the owner-gated edge-functions.yml"),
     ("every accepted method", None,
      "the CV challenge is verified on the POST only; GET/HEAD carry the signed download token"),
-    ("stays for React inline styles", None,
-     "style-src 'unsafe-inline' stays only while React inline styles need it"),
-    ("only for React inline styles", None,
-     "style-src 'unsafe-inline' stays only while React inline styles need it"),
     ("provider-side spend cap", None,
      "the provider documents no console-level cap; the prepaid balance is the hard stop (ADR-0014)"),
     ("http(s) hosts", None, "images are https-only now"),

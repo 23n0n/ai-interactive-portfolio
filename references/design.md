@@ -13,7 +13,7 @@ any section is built.
 
 ## 1. What Stage 2 produces
 
-1. A token set defined in Tailwind v4 `@theme` (§2).
+1. A token set defined as CSS custom properties in `styles/tokens.css`, plus the class contract (§2).
 2. A type scale and a spacing rhythm (§3).
 3. A layout concept: navigation, spotlight pattern, section rhythm, card style, footer (§4).
 4. Responsive and accessibility rules (§5).
@@ -23,55 +23,69 @@ any section is built.
 7. **Owner gate #1:** the owner's explicit approval of tokens + sketch, recorded in
    `decisions.log` as a `design-contract` line (§7).
 
-## 2. Design tokens
+## 2. Design tokens and the class contract
 
-Tokens live in `styles.css` under Tailwind v4 `@theme`, with base styles in the same file and
-`components.json` configured for shadcn/ui. Use the exact Tailwind v4 namespaces so the tokens
-generate utilities:
+Tokens live in `styles/tokens.css` as CSS custom properties on `:root`; the layered stylesheet
+(`styles/public/main.css`, admin pages `styles/admin/main.css`) reads them with `var()`. The build
+bundles and hashes the sheets; nothing is generated from a utility framework, so every class a
+template uses is written by hand and listed in `styles/CLASSES.md`.
 
-| Token need | Tailwind v4 `@theme` namespace | Derived from |
+Layer order is the first statement of `main.css` and does not change:
+
+```css
+@layer reset, tokens, base, components, utilities;
+```
+
+Theme palettes (`:root`, `[data-theme="dark"]`, `[data-theme="contrast"]`) are **unlayered**, so no
+component rule can outrank a theme switch.
+
+| Token need | Custom-property namespace | Derived from |
 |---|---|---|
-| Colour ramps | `--color-*` | Q7 (colours), Q6 (vibe) |
+| Colour ramps and roles | `--color-*` (`--color-canvas`, `--color-ink`, `--color-accent-500`, a semantic pair) | Q7 (colours), Q6 (vibe) |
 | Font families | `--font-*` | Q8 (type mood) |
-| Type scale (sizes) | `--text-*` (with `--text-*--line-height` and `--text-*--letter-spacing`) | Q8, Q9 |
-| Type details | `--font-weight-*`, `--tracking-*`, `--leading-*` | Q8 |
+| Type scale (sizes) | `--text-*`, each with `--text-*-leading` | Q8, Q9 |
+| Type details | `--weight-*`, `--tracking-*`, `--leading-*` | Q8 |
 | Radius | `--radius-*` | Q6 (vibe), Q9 (density) |
-| Shadow | `--shadow-*`, `--inset-shadow-*`, `--drop-shadow-*` | Q6, Q9 |
-| Motion | `--ease-*`, `--animate-*` (with `@keyframes`) | Q16 (effects), minus Q18 (hates) |
-| Spacing base unit | `--spacing` (all spacing utilities are multiples of it) | Q9 (density) |
-| Breakpoints | `--breakpoint-*` | responsive defaults (§5) |
+| Shadow | `--shadow-*` | Q6, Q9 |
+| Motion | `--ease-*`, `--duration-*` (plus `@keyframes`) | Q16 (effects), minus Q18 (hates) |
+| Spacing base unit and steps | `--space-unit`, `--space-*` (multiples of the unit), `--section-gap`, `--inner-gap` | Q9 (density) |
+| Measure and containers | `--measure`, `--container-*` | readability (§3) |
+| Layering | `--z-*` | layout |
+
+Breakpoints are **not** tokens: a custom property is not valid inside a media query, so the chosen
+values are written literally in `@media` rules and documented in the header comment of
+`tokens.css` (§5).
 
 Example shape — every name and value below is **derived from the owner's answers and replaced by
 the derived values**, never copied as a default:
 
 ```css
-/* styles.css */
-@import "tailwindcss";
-
-@theme {
-  /* colour ramps: canvas / surface / ink / accent, plus one semantic pair */
+/* styles/tokens.css */
+:root {
+  /* colour roles: canvas / surface / ink / accent, plus one semantic pair */
   --color-canvas: oklch(0.98 0.005 90);
   --color-ink: oklch(0.22 0.01 260);
   --color-accent-500: oklch(0.62 0.17 250);
 
-  /* fonts: at most two families, plus optional mono accent */
+  /* fonts: at most two families, plus optional mono accent (self-hosted, subset woff2) */
   --font-display: "Newsreader", ui-serif, Georgia, serif;
   --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 
   /* type scale with paired line-heights */
   --text-2xl: 1.5rem;
-  --text-2xl--line-height: 2rem;
+  --text-2xl-leading: 2rem;
 
   /* radius, shadow, motion */
   --radius-card: 0.75rem;
   --shadow-card: 0 1px 2px oklch(0.22 0.01 260 / 0.08),
                  0 8px 24px oklch(0.22 0.01 260 / 0.06);
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-reveal: reveal 0.5s var(--ease-out-soft) both;
+  --duration-reveal: 0.5s;
 
-  /* spacing base unit */
-  --spacing: 0.25rem;
+  /* spacing base unit and rhythm */
+  --space-unit: 0.25rem;
+  --section-gap: calc(var(--space-unit) * 24);
 }
 
 @keyframes reveal {
@@ -79,6 +93,23 @@ the derived values**, never copied as a default:
   to   { opacity: 1; transform: none; }
 }
 ```
+
+**Class contract.** Authored names, one convention for the whole site:
+
+- `block`, `block__element`, `block--modifier` (for example `card`, `card__title`, `card--featured`);
+  utilities are few, named for their job (`visually-hidden`, `stack`), and live in the `utilities`
+  layer.
+- State is carried by attributes (`[aria-expanded]`, `[data-state="open"]`, `[hidden]`), not by
+  toggled style classes. The only script-toggled classes are **hook classes** (`js` on `<html>`,
+  the theme class or attribute, a reveal marker); each is listed in `styles/CLASSES.md` with who sets
+  it and who reads it.
+- `styles/CLASSES.md` lists every class, its layer and the template that owns it. A contract test
+  in the `contracts` crate fails when a template uses a class with no rule or hook entry, and when a
+  hook class is read by CSS but never set (or the reverse).
+- Stored rich text renders inside one root (`.rich-text`) whose rules are unlayered, so component
+  rules cannot restyle sanitized content.
+- `font-size` of every `input`, `textarea` and `select` is at least `1rem`, set on the element
+  selectors in the base layer (`references/pitfalls.md` A1).
 
 Rules:
 
@@ -100,14 +131,14 @@ Rules:
 **Type scale.** Choose one scale and name every step; do not improvise sizes per component.
 
 - Body text at a comfortable reading size; headings step up by roughly 1.2–1.25.
-- Encode each step as `--text-*` with a paired `--text-*--line-height` so size and leading travel
-  together.
+- Encode each step as `--text-*` with a paired `--text-*-leading` so size and leading travel
+  together; fluid steps use `clamp()` between a mobile and a desktop size.
 - Build hierarchy with size, weight and space — not with extra font families. Two families maximum
   (display + body), plus at most one mono accent (Q8).
-- Keep prose measure around 60–75 characters (`--container-*` or a `max-w` utility) for readability.
+- Keep prose measure around 60–75 characters (`--measure`, applied as `max-inline-size`) for readability.
 
-**Spacing rhythm.** Pick a base unit and use only multiples of it (Tailwind derives spacing
-utilities from `--spacing`).
+**Spacing rhythm.** Pick a base unit and use only multiples of it (`--space-*` are
+`calc(var(--space-unit) * n)`).
 
 - One section gap token controls the vertical rhythm between sections; one inner gap token controls
   card and component padding.
@@ -160,15 +191,14 @@ These apply to every section and are verified by the agent, not the owner.
 
 **Responsive**
 
-- Design mobile-first: lay out the small screen first, then widen at `--breakpoint-*` steps.
+- Design mobile-first: lay out the small screen first, then widen at the documented `min-width`
+  breakpoints (literal values in `@media`, listed in `tokens.css`).
 - Test at roughly 360px, 768px and 1280px wide. No horizontal scroll at any width.
 - Touch targets at least 44px; input text at least ~16px so focus does not trigger browser zoom on
   mobile.
-- Below-the-fold sections may be deferred for performance; wherever that happens, each section
-  declares the anchor ids it renders and hash navigation routes through the shared driver, so links
-  work on first load (see the code-split/anchor rule in `SKILL_INTERACTIVE_PORTFOLIO.md`,
-  "Phase 4 — Core sections": declare anchor ids, force the owning section to mount, then scroll once
-  the element exists).
+- Every section is in the server-rendered HTML, so hash links work on first load; each anchor target
+  declares `scroll-margin-top` from a token and islands reserve their space in CSS (see
+  `references/build.md` §3.1).
 
 **Accessibility**
 
@@ -180,7 +210,8 @@ These apply to every section and are verified by the agent, not the owner.
   focus and return it on close.
 - **Reduced motion:** honour `prefers-reduced-motion: reduce`. Disable or soften reveal, tilt,
   parallax and typing effects. The page must be complete and readable without any animation. Q16's
-  own rule applies: *aesthetics only; accessibility wins.*
+  own rule applies: *aesthetics only; accessibility wins.* Reveal effects hide content only under
+  the `js` hook class, so the page is complete without JavaScript.
 - **Semantics:** one `h1` per page, landmark regions, alt text on meaningful images, labels on
   inputs, and a correct `lang` (and `hreflang`/alternate links between translated routes when the
   language mode is bilingual — see `references/distribute.md` §2).
@@ -246,7 +277,7 @@ Then ask plainly for approval. Rules:
 - On approval, append a `design-contract` line to `decisions.log`
   (`references/state-layout.md`) recording: the date, that the owner **APPROVED**, a short summary
   of the approved tokens, that the wireframe was accepted as shown, and a pointer to where the
-  approved token set lives (`styles.css`), and the two scope decisions (focus/comprehensive and
+  approved token set lives (`styles/tokens.css`), and the two scope decisions (focus/comprehensive and
   language mode).
 - **Build nothing before that line exists.** No section, no scaffold work that assumes a design.
 - Later changes to the design are a new change with a new record — never a silent edit of the
@@ -265,5 +296,3 @@ Then ask plainly for approval. Rules:
 - If a re-derivation changes the approved contract, it goes through gate #1 again and is recorded.
 - If the owner explicitly chooses to copy, record that choice in `decisions.log` together with the
   fact that copying was advised against. The owner's choice wins; the record stays honest.
-| §7 Owner gate #1 | `SKILL_INTERACTIVE_PORTFOLIO.md` — "Design questionnaire" ("get approval before building sections"; "approval is still required"); "Phase 2 — Design system (original layout)" ("user approval") |
-| §8 Original-layout rule | `SKILL_INTERACTIVE_PORTFOLIO.md` — Non-negotiable 1 ("Original layout"); "Phase 2 — Design system (original layout)" ("Copying reference layout allowed, advised against. Guide user toward original design; re-derive from questionnaire if drifting to copy."); questionnaire Q19 ("inspiration only — copying discouraged") |

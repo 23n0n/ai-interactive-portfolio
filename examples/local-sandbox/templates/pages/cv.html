@@ -1,0 +1,49 @@
+{% extends "layouts/base.html" %}
+{% block main %}
+<div class="container container--md page">
+<div class="row-between no-print cv-toolbar">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true"> / </span><span aria-current="page">CV</span></nav>
+{#- Hidden until the motion island runs: printing needs script, Ctrl+P works without it. -#}
+<button class="btn btn--primary" type="button" data-print hidden>Print / Save as PDF</button>
+</div>
+<article class="panel cv">
+<header class="cv__head">
+<h1 class="h1">{{ person.full_name }}</h1>
+<p class="cv__headline">{{ cv.headline }}</p>
+<p class="muted">{{ cv.summary }}</p>
+<p class="small muted">{{ person.location }} · {{ person.email }}</p>
+</header>
+<section class="cv__section">
+<h2 class="h3">Skills</h2>
+<div class="grid grid--3">
+{% for g in skill_groups %}
+<div><h3 class="eyebrow eyebrow--primary">{{ g.title }}</h3><ul class="bullets">{% for s in g.skills %}<li>{{ s }}</li>{% endfor %}</ul></div>
+{% endfor %}
+</div>
+</section>
+<section class="cv__section">
+<h2 class="h3">Experience</h2>
+{% for e in experiences %}
+<div class="cv__job">
+<div class="row-between"><h3 class="cv__role">{{ e.role }}</h3><span class="period">{{ e.period }}</span></div>
+<p class="small muted">{{ e.company }} · {{ e.summary }}</p>
+<ul class="bullets">{% for h in e.highlights %}<li>{{ h }}</li>{% endfor %}</ul>
+</div>
+{% endfor %}
+</section>
+<section class="cv__section">
+<h2 class="h3">Certifications</h2>
+<ul class="bullets">{% for c in cv.certifications %}<li>{{ c }}</li>{% endfor %}</ul>
+</section>
+<section class="cv__section">
+<h2 class="h3">Education</h2>
+{% for ed in cv.education %}<p class="row-between"><span>{{ ed.degree }} — {{ ed.school }}</span><span class="small muted">{{ ed.period }}</span></p>{% endfor %}
+</section>
+<section class="cv__section">
+<h2 class="h3">What I offer</h2>
+<ul class="bullets">{% for d in services %}<li>{{ d.title }}</li>{% endfor %}</ul>
+</section>
+<footer class="cv__foot small muted"><strong>Placeholder:</strong> {{ cv.notes }} Identity is the demo persona {{ person.full_name }}.</footer>
+</article>
+</div>
+{% endblock %}

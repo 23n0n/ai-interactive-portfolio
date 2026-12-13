@@ -1,0 +1,18 @@
+<header class="site-header">
+<nav class="site-nav container" aria-label="Main">
+<a class="brand" href="/"><span class="brand__mark">{{ layout.person.initials }}</span><span class="brand__name">{{ layout.person.full_name }}</span></a>
+<ul class="nav-links">
+{% for l in layout.nav %}
+<li><a class="nav-link{% if l.key == layout.active %} is-active{% endif %}" href="{{ l.href }}"{% if l.key == layout.active %} aria-current="page"{% endif %}>{{ l.label }}</a></li>
+{% endfor %}
+</ul>
+<details class="nav-mobile">
+<summary class="nav-mobile__toggle" aria-label="Toggle menu">Menu</summary>
+<ul class="nav-mobile__panel">
+{% for l in layout.nav %}
+<li><a class="nav-link{% if l.key == layout.active %} is-active{% endif %}" href="{{ l.href }}"{% if l.key == layout.active %} aria-current="page"{% endif %}>{{ l.label }}</a></li>
+{% endfor %}
+</ul>
+</details>
+</nav>
+</header>

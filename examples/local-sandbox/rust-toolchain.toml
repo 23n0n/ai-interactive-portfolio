@@ -1,0 +1,7 @@
+# Rust stable pinned for the whole workspace; wasm32 is the Worker target.
+# Homebrew cargo ignores this file: put the rustup toolchain on PATH.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

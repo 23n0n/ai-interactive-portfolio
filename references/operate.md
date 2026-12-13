@@ -241,7 +241,7 @@ alerts immediately, out of band from the 15-minute aggregate run.
 - Destination: the owner's incident channel, chosen once and recorded in
   `docs/PROJECT_REFERENCE_ARCHITECTURE.md`; the URL itself is the credential.
 - Authentication: the URL carries its token — treat it as a secret (Supabase secret, never in
-  `.env.local`, never logged, never in a run report or a chat message). Counts only, same rule as
+  a repository file, never logged, never in a run report or a chat message). Counts only, same rule as
   `abuse_alerts.detail`: no question text, no user content, no IPs.
 - Rotation: rotate it when the channel changes, when a responder loses access, or on any suspicion
   of exposure, and after rotating re-deploy `abuse-alert`.
@@ -249,7 +249,7 @@ alerts immediately, out of band from the 15-minute aggregate run.
 #### Health endpoint
 
 The health endpoint returns `200` with `Content-Type: application/health+json` and the body
-`{"status":"pass"}`. `scripts/verify-built-worker.mjs` asserts that contract, and asserts the other
+`{"status":"pass"}`. `xtask verify-built-worker` asserts that contract, and asserts the other
 half of it: when Supabase is unreachable, SSR **fails closed** — `5xx` with `no-store` and
 `noindex`, never stale content. A fail-closed 5xx is correct behavior, not a content bug.
 
@@ -258,7 +258,7 @@ half of it: when Supabase is unreachable, SSR **fails closed** — `5xx` with `n
 1. The health endpoint — a passing body means the Worker is up and the fault is local to a route,
    the database or DNS.
 2. The last run report and the recent commit history — what changed, and was its rollback recorded.
-3. GitHub Actions runs: `ci.yml`, `deploy.yml`, `rollback.yml`, `apply-migration.yml`.
+3. GitHub Actions runs: `ci.yml`, `security.yml`, `deploy.yml`, `rollback.yml`, `edge-functions.yml`, `apply-migration.yml`.
 4. Cloudflare dashboard: the Worker's logs (Workers & Pages → the Worker → Logs), then DNS and TLS
    for the domain.
 5. Supabase dashboard: Edge Functions logs, Database logs, Advisors (security and performance
@@ -305,17 +305,19 @@ run of its own kind and gets its report.
 
 ## 6. Dependency and platform upkeep
 
-**Lockfile hygiene.** `.npmrc` pins `registry=https://registry.npmjs.org/`. Never ship a lockfile
-resolving through a private package mirror or sandbox cache: a GitHub Actions runner cannot reach
-it, so a fresh `bun install --frozen-lockfile` returns `403` and CI breaks silently — locally the
-mirror is reachable, so it hides. If a bad lockfile is inherited, regenerate it from the public
-registry and confirm `bun install --frozen-lockfile` is green **in CI**.
+**Lockfile hygiene.** `Cargo.lock` is committed and every CI build uses `--locked`; `cargo-deny`
+restricts crate sources to the public registry. Never ship a lockfile or a source override that
+resolves through a private mirror or local path: a GitHub Actions runner cannot reach it, so the
+build breaks silently in CI while it works locally. If a bad lockfile is inherited, regenerate it
+from the public registry and confirm `cargo build --locked` is green **in CI**. The Rust toolchain
+is pinned in `rust-toolchain.toml`; Wrangler and `worker-build` are pinned in one setup script; the
+islands' test dependencies are pinned by their own lockfile and are never shipped.
 
 **Dependency updates.** Dependabot or equivalent stays enabled; every update lands through the
 normal gate, never straight to production. A major version re-runs the full `ci.yml` set
-(`bun install --frozen-lockfile`, `bun run typecheck`, `bun run lint`, `bun run test`,
-`bun run build`) and `cloudflare-migration.yml` (`wrangler deploy --dry-run` plus the built-Worker
-fail-closed SSR smoke), then deploys to staging first (`references/deploy.md`).
+(`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, the islands' `node
+--test`, the build, `wrangler deploy --dry-run` and the built-Worker fail-closed SSR smoke) and
+`security.yml`, then deploys to staging first (`references/deploy.md`).
 
 **Secret rotation.**
 
@@ -323,8 +325,10 @@ fail-closed SSR smoke), then deploys to staging first (`references/deploy.md`).
 |---|---|---|
 | `SUPABASE_ACCESS_TOKEN` | GitHub Actions secret | scheduled (twice a year) + deploys failing with auth errors (PAT churn) |
 | `CLOUDFLARE_API_TOKEN` | GitHub Actions secret | token expiry or scope change |
+| `INGRESS_SECRET` | Worker secret **and** Supabase function secret (same value) | scheduled + exposure suspicion; rotate both sides together, Worker first |
+| `CONTENT_VERSION_HMAC_SECRET` | Worker secret and the content-write trigger's secret store | scheduled + exposure suspicion; the cache-purge endpoint answers `503` until both match |
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase secret | exposure suspicion; treat a leak as total access |
-| `TURNSTILE_SECRET` | Supabase secret | Cloudflare Turnstile key rotation |
+| `TURNSTILE_SECRET` | Supabase secret; the Worker's copy (`TURNSTILE_SECRET_KEY`) for the contact form | Cloudflare Turnstile key rotation |
 | `deepseek` | Supabase secret, read as `Deno.env.get("deepseek")` | provider key rotation |
 | `ABUSE_ALERT_WEBHOOK_URL` | Supabase secret (URL-embedded token) | channel change, responder loses access, or exposure suspicion |
 
@@ -333,17 +337,17 @@ own `SUPABASE_SERVICE_ROLE_KEY`, its own webhook credential, its own SI provider
 its own Turnstile site and secret keys — a staging credential reaches staging resources only
 (`references/deploy.md` §2).
 
-Secrets are server-side only — set with `supabase secrets set` / Wrangler secrets, never in
-`.env.local`, never committed, never in `ad-home/`. **Rotate on a schedule as well as on
+Secrets are server-side only — set with `supabase secrets set` (an owner step) / `wrangler secret
+put` (the deploy), never in a build input, never committed, never in `ad-home/`. **Rotate on a schedule as well as on
 suspicion** — a long-lived token that nobody ever rotates is a standing liability, and the rotation
 is also the only proof that the procedure works. Rotate the deploy tokens (`SUPABASE_ACCESS_TOKEN`,
 `CLOUDFLARE_API_TOKEN`) and the provider keys (`deepseek`, `TURNSTILE_SECRET`,
 `SUPABASE_SERVICE_ROLE_KEY`) at least twice a year, and alert on use outside the approved workflows
 (`references/deploy.md` §5). Rotating a secret that is in use is destructive:
-owner gate #4. After rotating, re-deploy the affected edge functions, then re-run the live smoke and
-the live CORS check. Public build vars are the only values in `.env.local`:
-`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_TURNSTILE_SITE_KEY` — a build without
-them produces a broken Worker (CI sets placeholders).
+owner gate #4. After rotating, have the owner re-deploy the affected edge functions
+(`edge-functions.yml`), then re-run the live smoke and the live CORS and ingress checks. The Worker
+reads the Supabase URL, the publishable key and the Turnstile site key at runtime from its
+secrets; a Worker without them fails closed (CI proves it with placeholders).
 
 **After a platform change** — runtime, region, plan, domain, hosting config — re-run the deploy
 gates in `references/deploy.md` §8 and the verification checklist in `references/secure.md` §5. A
@@ -425,7 +429,7 @@ and a superseding ADR are written in the same run as the change.
 **Supabase unreachable.** Expect a `5xx` with `no-store` and `noindex` — that is fail-closed SSR
 working as designed. Do not "fix" it by serving cached content. Check, in order: the project status
 in the Supabase dashboard (a free-tier project can be paused for inactivity), the project's database
-and API health, then the deployed `VITE_SUPABASE_URL` / `VITE_SUPABASE_PUBLISHABLE_KEY` values.
+and API health, then the Worker's `SUPABASE_URL` / `SUPABASE_PUBLISHABLE_KEY` secrets.
 Nothing at the Worker is rolled back for a pure Supabase outage — restore service at Supabase, then
 re-run the live smoke. **The degraded read-only mode is the authorised exception, not a bug.**
 `references/secure.md` §2 item 10 requires a signed, sanitized, published-rows-only snapshot for the
@@ -457,7 +461,7 @@ these is optional, and each result is recorded as an `audit` run.
 | A new or changed `SECURITY DEFINER` function | `references/secure.md` §4.2 `EXECUTE` grant sweep |
 | A new bucket, a storage policy change, or a MIME/size change | `references/secure.md` §4.3 `storage.objects` policy audit |
 | A new or changed edge function | Admin-function auth test (`references/secure.md` §3) for any of the four admin functions, and the adapted case matrix for the other service-role endpoints; the `405`/`415` guards; the service-role grant matrix; the live CORS check |
-| A dependency major, or a lockfile regeneration | `ci.yml` in full; `cloudflare-migration.yml` (dry-run + built-Worker fail-closed SSR smoke); the bundle secret scan for `sk-`, `sb_secret_`, `0x3…` in `dist/` |
+| A dependency major, or a lockfile regeneration | `ci.yml` and `security.yml` in full (includes the dry-run, the built-Worker fail-closed SSR smoke and `cargo-deny`); the artifact secret scan for `sk-`, `sb_secret_`, `0x3…` in `dist/site` and the built Worker |
 | A platform change — runtime, region, plan, domain | The deploy gates in `references/deploy.md` §8 and the verification checklist in `references/secure.md` §5 |
 | A change to a `*_public` view's projected columns (adding or removing a column) | `references/secure.md` §4.1 view options, then the allowlist, projection test and negative tests, then the anon probe (`DATABASE_SCHEMA.md` §12 G1) — confirm the new column is either intentionally public or pruned |
 | A change to a retention/TTL or cleanup job (`rag_metrics`, `cv_documents`, caches, `admin_audit`) | Re-check the scheduled jobs in `DATABASE_SCHEMA.md` §7 and the minimization note in §2.3 |
