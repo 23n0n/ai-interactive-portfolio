@@ -124,7 +124,9 @@ Identity and settled facts. Rewritten in place as facts change; always current, 
 Rules:
 
 - No secret values ever appear here. Accounts and URLs only, never keys, tokens or passwords.
-- `Stack decisions` must state `deviations: none` when the frozen stack is used; any deviation has
+- `Stack decisions` records the resolved versions (Rust, `worker`, `askama`, `worker-build`,
+  Wrangler) as a `- versions:` line when the scaffold is created (`references/build.md` §1), and
+  must state `deviations: none` when the frozen stack is used; any deviation has
   an entry in the decisions log with the owner's approval.
 - `SI features` names the provider actually in use; DeepSeek is the default and not a requirement, and
   a provider change is an entry in the decisions log with the owner's approval.

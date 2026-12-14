@@ -1,0 +1,25 @@
+{#- Document shell. The page struct has a field `layout: Layout` (crates/site-render/src/pages.rs).
+    Blocks: `main` (the page). The only `|safe` is the JSON-LD string escaped in Rust. -#}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ layout.title }}</title>
+<meta name="description" content="{{ layout.description }}">
+<link rel="preload" href="/fonts/Libron-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{ layout.css }}">
+<script type="application/ld+json">{{ layout.json_ld|safe }}</script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to content</a>
+{% include "partials/nav.html" %}
+<main id="main" tabindex="-1" class="main">
+{% block main %}{% endblock %}
+</main>
+{% include "partials/footer.html" %}
+{% for s in layout.scripts %}
+<script type="module" src="{{ s }}"></script>
+{% endfor %}
+</body>
+</html>

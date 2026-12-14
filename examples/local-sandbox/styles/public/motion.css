@@ -1,0 +1,7 @@
+/* Motion hooks set by islands/motion. Without the island nothing here applies, so content is
+   always visible. All of it is neutralised under prefers-reduced-motion (base.css). */
+.reveal { transition: opacity 0.7s ease-out, transform 0.7s ease-out; }
+.reveal.is-pending { opacity: 0; transform: translateY(1.5rem); }
+
+.typewriter-caret { display: inline-block; width: 0.08em; height: 1em; margin-left: 0.05em; transform: translateY(0.15em); background: var(--primary-600); animation: blink 0.9s step-end infinite; }
+@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }

@@ -91,25 +91,43 @@ needs an ADR.
    year (`31536000`) and every subdomain on HTTPS; below that the directive is false assurance, so
    confirm the domain's real preload status instead of assuming it. A zone-level bump (6 months)
    wins at the edge.
-8. **Full header suite**, per-response CSP nonce, no `unsafe-inline`:
-   - CSP without `'unsafe-inline'` in `script-src`; per-response nonce (16 random bytes, stamped
-     via `router.options.ssr.nonce`, exposed to hydration through
-     `<meta property="csp-nonce">`). `style-src 'unsafe-inline'` stays only while React inline
-     styles need it: move those to controlled classes where practical, prefer nonce- or
-     hash-authorized styles, and collect violations (`report-to`) before tightening — a new
-     inline-style sink is a review item, not a default. Error pages are JS-free with
-     `script-src 'self'`.
-   - Before enforcing the tightened policy, test application rendering under it — the owner's
-     pages, the KB hub/detail, the admin WYSIWYG and the error pages must render with no style
-     breakage and no new CSP violation reports.
-   - Verify the nonce actually matches the hydration scripts. A nonce that never matches means the
-     CSP is bypassed or was relaxed.
+8. **Full header suite**, strict CSP from the Worker, no `unsafe-inline` in `script-src`:
+   - **The Worker sets the CSP on every HTML response** — pages, static fallbacks and error pages
+     alike — and it starts from `default-src 'none'` with every needed fetch directive explicit:
+     `script-src 'self'` plus the build-time `sha256-` hash of each static inline script (in practice
+     only the theme-boot snippet in `<head>`) plus the Turnstile origin; `style-src 'self'`;
+     `font-src 'self'`; `img-src 'self'` plus the Storage host; `connect-src 'self'` plus the Supabase
+     origin and the Turnstile origin; `frame-src` the Turnstile origin only; `object-src 'none'`;
+     `base-uri 'none'`; `frame-ancestors 'none'`; `form-action 'self'`; `worker-src`, `manifest-src`
+     and `media-src` `'none'` until something needs them. The policy is static (no per-request
+     value), so it is cacheable, and the hash list is generated from the built templates. **Hashes are not a licence for inline code**:
+     a template with an inline event handler (`onclick=`), a `javascript:` URL or an unhashed inline
+     script fails the build (`xtask build`, and a test over every rendered page).
+   - **`style-src` has no `'unsafe-inline'`.** Hand-written CSS lives in files; per-element
+     `style=` attributes are not used (state is expressed with classes and `data-*` attributes). If a
+     vendored third-party script injects `<style>` at run time, either replace it or record the
+     residual `style-src` relaxation as a risk acceptance with an owner and expiry
+     (`references/assurance.md` §3) — never as the default.
+   - **Prove the policy, do not assume it.** Before enforcing a tightened policy, load every page and
+     every island that runs on it in a real browser (Chromium **and** WebKit) with
+     `Content-Security-Policy-Report-Only` or console capture and require **zero violation
+     reports**; the owner's pages, the KB hub/detail, the admin editor and the error pages must
+     render with no style breakage. A CSP test that only checks the header string is not proof.
+   - Verify the script hashes actually match the built inline scripts (the automated check recomputes
+     each hash from the rendered document). A hash that never matches means the script is blocked
+     or the policy was relaxed.
    - `X-Content-Type-Options: nosniff`.
    - `Referrer-Policy: strict-origin-when-cross-origin`.
    - `Permissions-Policy: camera=(), microphone=(), geolocation=()`.
+   - `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Resource-Policy: same-origin`.
+   - **Canonical URLs by redirect, not by guess.** Case and trailing-slash variants answer one `301`
+     to the canonical path, `www` answers `301` to the apex, and the headers above are applied by one
+     function to every response the Worker returns — including the redirects and the static assets —
+     so no route family can ship without them.
    - **`frame-ancestors 'none'`** (or an explicitly approved origin list) in the CSP of **every**
-     HTML response — SSR, static and error pages alike — with `X-Frame-Options: SAMEORIGIN` kept on
-     non-SSR/error responses as the legacy backstop. A response that ships neither is frameable.
+     HTML response — rendered, static and error pages alike — with `X-Frame-Options` kept as the
+     legacy backstop (`DENY` unless an approved embedding origin exists). A response that ships
+     neither is frameable.
    - `img-src` names the only origins images may load from — `'self'`, the project's Storage host,
      and any explicitly approved external host; the sanitizer's host check reads this same list, so
      one change updates both.
@@ -122,22 +140,28 @@ needs an ADR.
     dynamic routes, with an integrity check on the snapshot and its generation recorded — and only
     with its own ADR (`references/assurance.md` §3). Anything less than that is stale content and
     forbidden.
-11. **No secrets in the browser bundle.** `.env.local` holds only public vars
-    (`VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, `VITE_TURNSTILE_SITE_KEY`) and is
-    gitignored. Secrets go to Supabase secrets / Wrangler secrets. The provider key — DeepSeek by
-    default — is read as the `deepseek` edge-function secret
-    (`Deno.env.get("deepseek")`) and never shipped to the browser.
+11. **No secrets in the browser or in the build.** The Worker has **no build-time variables**: it
+    reads its configuration at runtime from Worker secrets (`wrangler secret put`, pushed by the
+    deploy), and `wrangler.jsonc` carries no `vars` and nothing secret-looking (a contract test
+    asserts it). The only values a page may contain are public by design — the Supabase URL, the
+    publishable key and the Turnstile **site** key — and they are rendered into the HTML by the
+    Worker, never written to a file in the repository. Secrets go to Worker secrets and Supabase
+    function secrets. The provider key — DeepSeek by default — is read as the `deepseek`
+    edge-function secret (`Deno.env.get("deepseek")`) and never shipped to the browser. Local secrets
+    live in a gitignored file (`supabase/functions/.env`) that no build step reads.
     Never echo secrets in chat/logs. **Deploy tokens are least-privilege and revocable**: scope
     each CI token to the minimum permission it needs and keep it rotatable — see
     `references/deploy.md` §5. **Prefer short-lived, federated credentials over stored secrets**
     wherever the platform supports them — GitHub Actions OIDC into Cloudflare (and Supabase where
     it offers a workload-identity exchange) — so no deploy secret outlives the job.
 12. **Dependency + secret scanning in CI** — GitHub secret scanning AND `gitleaks` (both,
-    enforced — failures block the build); Dependabot or equivalent; pin the lockfile
-    (`bun install --frozen-lockfile`). Not optional. **Beyond the scan:** an SBOM
+    enforced — failures block the build); Dependabot or equivalent; pin the lockfiles
+    (`Cargo.lock` committed and built with `--locked`; the Rust toolchain pinned in
+    `rust-toolchain.toml`; Wrangler and `worker-build` pinned in one setup script). Not optional. **Beyond the scan:** an SBOM
     (CycloneDX or SPDX) per release; dependency-review on every pull request that blocks vulnerable
     additions; every third-party action pinned to a full commit SHA (**never** a tag); SAST
-    (CodeQL or equivalent) and a workflow-security analyzer (`zizmor` or equivalent) in CI;
+    (`semgrep` with vendored rules, or CodeQL where the plan includes it), `cargo-deny` for
+    advisories, licences and sources, and a workflow-security analyzer (`zizmor` or equivalent) in CI;
     **signed** provenance for the built artifacts, verified before deploy; and the bundle/artifact
     scan (item 11) run against what ships, not only against the source tree. On the free plans this
     is fully affordable for a **public** repository — Actions minutes, secret scanning with push
@@ -204,11 +228,13 @@ needs an ADR.
     a cache key (`.normalize("NFKC")`), and JSON-only bodies. The `415` guard (item 9) rejects a
     non-JSON body at the transport layer, before validation runs; the SI endpoints accept user
     text only, never a caller-supplied role or system message.
-21. **Server-side HTML sanitizer at read time.** A read-time parse5 allow-list sanitizer runs
-    before any `dangerouslySetInnerHTML`; WYSIWYG rich blocks are sanitized on ingest and on
-    output. `holiday_banners.message` and the `fun_links` `title` / `description` columns are
+21. **Server-side HTML sanitizer at read time.** A read-time allow-list sanitizer (the `sanitizer`
+    crate, built on an HTML5 parser) runs before rich text is inserted into any template — templates
+    auto-escape everything else, and the sanitized fragment is the only value marked safe; rich
+    blocks from the editor are sanitized on ingest and again on output. `holiday_banners.message` and the `fun_links` `title` / `description` columns are
     admin-editable and publicly readable, so they must be rendered as text or sanitized —
-    **never raw `innerHTML`**.
+    **never raw `innerHTML`**: islands build DOM with `textContent` and element APIs, and a
+    semgrep rule fails CI on a new `innerHTML`/`insertAdjacentHTML` sink.
 23. **Contact form: verified challenge in, authenticated mail out.** The endpoint verifies Turnstile
     server-side and fails closed, caps and validates every field server-side, rate-limits per IP,
     rejects disposable and undeliverable sender domains with a generic `400`, and never accepts a
@@ -224,6 +250,17 @@ needs an ADR.
     public route from outside Cloudflare, e.g. a GitHub Actions `schedule`) runs at least every 15
     minutes, opens an S2 incident on two consecutive failures (`references/operate.md` §4.2) and is
     recorded in the run report — a fail-closed 5xx is only correct behaviour while it is detected.
+24. **Cache purge is signed, replay-protected and rate-limited.** Rendered pages are cached in the
+    Workers Cache API under keys that include a **content version** held in a KV namespace. A
+    content change bumps that version through one endpoint that unauthenticated callers cannot use
+    and cannot afford to hammer: the request carries a timestamp, a single-use nonce and an
+    HMAC-SHA256 signature over `timestamp|nonce|body` (secret of at least 32 bytes, constant-time
+    comparison, ±60 s window, body capped at 1 KiB); a replayed nonce is `409`, the per-minute and
+    per-day caps answer `429` with `Retry-After`, an unconfigured secret answers `503`, and
+    unauthenticated requests cost zero KV operations. The version is monotonic and never reused.
+    A bump carries no content, so the worst case of a replay is one extra cache miss. Never cache
+    `/admin`, authenticated or SI responses, and never key a cache on anything a visitor controls
+    without normalising it first.
 
 | Control | Required state | Enforcement point |
 |---|---|---|
@@ -234,8 +271,8 @@ needs an ADR.
 | Turnstile | `generate-cv` only, server-side `siteverify` on `POST`; short-lived single-use signed download token on `GET`/`HEAD` | Edge function |
 | SI endpoints | Per-IP rate limits via `check_rate_limit` keyed on the platform-set IP header (`cf-connecting-ip`) **only** — never `x-forwarded-for`, no fallback; a missing header fails closed (`chat` 30/15 min, `analyze-jd` 10/15 min) | Edge function |
 | CORS | Prod + staging allowlist | `_shared/http.ts` |
-| Headers | Suite in item 8 | Worker SSR + non-SSR responses |
-| Secrets | Server-side only | Supabase/Wrangler secrets |
+| Headers | Suite in item 8 | One Worker function over every response (pages, assets, redirects, errors) |
+| Secrets | Server-side only | Worker secrets / Supabase function secrets |
 
 ### Recorded decisions and risk acceptances
 
@@ -634,7 +671,7 @@ command (`DATABASE_SCHEMA.md` §12 specifies it); until that script exists, run 
 
 ## 5. Verification checklist (run at end)
 
-- [ ] `bun run typecheck && bun run lint && bun run test && bun run build` green
+- [ ] `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, the islands' `node --test` and the build green; every inline script hashed
 - [ ] **Final RLS audit passed** (`DATABASE_SCHEMA.md` §12 A–H) — RLS enabled on all 23 tables;
       policy inventory (F) has no permissive non-admin policy on admin/private tables;
       authenticated non-admin probe (G2) fails on private reads and admin writes; the admin probe
@@ -720,13 +757,13 @@ command (`DATABASE_SCHEMA.md` §12 specifies it); until that script exists, run 
 - [ ] **Sanitizer test** — `<script>`, `<img onerror=…>`, `javascript:` hrefs, `<iframe>` and
       `data:` URIs all stripped; `holiday_banners.message` and the `fun_links` `title` /
       `description` columns render as text or sanitized — never raw `innerHTML`
-- [ ] **No secret shapes in the bundle** — `sk-`, `sb_secret_`, Turnstile `0x3…` all absent from
-      `dist/`
+- [ ] **No secret shapes in what ships** — `sk-`, `sb_secret_`, Turnstile `0x3…` all absent from
+      `dist/site` and the built Worker bundle
 - [ ] Anon client: reads public views/RPCs, writes nothing
 - [ ] Turnstile: missing token = `403`; dummy token = `invalid-input-response`; happy path OK;
       `siteverify` on `POST`; the short-lived single-use signed download token on `GET`/`HEAD` —
       every method gated server-side, no `GET` bypass and no challenge in a URL
-- [ ] SI endpoints: rate limit `429` after burst; input caps enforced; no key in browser bundle
+- [ ] SI endpoints: rate limit `429` after burst; input caps enforced; no key in any shipped asset
 - [ ] **Strict input validation** — length **and role** caps on every SI endpoint input;
       user-supplied text NFKC-normalized (`.normalize("NFKC")`) before it reaches a prompt or a
       cache key; JSON-only bodies (the `415` transport guard)
@@ -735,10 +772,11 @@ command (`DATABASE_SCHEMA.md` §12 specifies it); until that script exists, run 
 - [ ] Staging + prod both 200; staging noindex; `/admin` + `/auth` noindex/`nofollow`
       (robots.txt + `X-Robots-Tag`); `www` = 301 apex
 - [ ] `llms.txt` / `llms-full.txt` / `sitemap.xml` / `robots.txt` / `openapi.json` 200
-- [ ] Security headers live: CSP rotating `nonce-…`, no `'unsafe-inline'` in `script-src`;
+- [ ] Security headers live: strict CSP (`default-src 'none'`, hashed inline scripts only), no
+      `'unsafe-inline'` in `script-src` or `style-src`, zero violation reports in a real browser;
       `frame-ancestors` on every HTML response; HSTS at least 180d, `preload` only with a ≥1-year
-      `max-age`; `nosniff`; `Referrer-Policy`; `Permissions-Policy`; `X-Frame-Options` on non-SSR
-      responses; the nonce actually matches the hydration scripts — and an automated live header
+      `max-age`; `nosniff`; `Referrer-Policy`; `Permissions-Policy`; `X-Frame-Options`;
+      every inline-script hash matches the built page — and an automated live header
       assertion on the affected target proves `frame-ancestors` is present on **every** route,
       including the error responses (5xx/404), not only the core route list
 - [ ] Edge functions: wrong method = `405` + `Allow`; non-JSON body = `415`
@@ -755,7 +793,7 @@ command (`DATABASE_SCHEMA.md` §12 specifies it); until that script exists, run 
       admin login carries TOTP MFA with `aal2` enforced server-side (Basic MFA is included on the
       free plan — only phone MFA is paid); the answer and the provider-by-provider state are in
       `docs/PROJECT_REFERENCE_ARCHITECTURE.md`
-- [ ] No secrets in browser bundle; `.env.local` gitignored; nothing secret committed
+- [ ] No secrets in shipped assets or the built Worker; `wrangler.jsonc` has no `vars`; local secret files gitignored; nothing secret committed
 - [ ] Backups configured and one restore tested (`supabase db dump` + Storage export) — daily
       (14 days), weekly (8 weeks) and monthly (12 months) tiers at the off-platform destination,
       versioning or immutable retention at the destination, deletion/policy-change alerts, and the
@@ -780,7 +818,7 @@ owner. It must PASS in full — any failure means the build is not done.
    valid admin, unsupported method, malformed body; §3 item 7 for the non-admin adaptation), plus
    the ordering cases: `OPTIONS` returns the preflight without a token, and a tokenless non-`OPTIONS`
    request returns `401` even for an unsupported method (no handler path precedes the auth check).
-4. **Secrets + bundle scan.** No secret-shaped strings in `dist/`; nothing secret in git history.
+4. **Secrets + artifact scan.** No secret-shaped strings in `dist/site` or the built Worker bundle; nothing secret in git history.
 5. **Validation + abuse controls.** Strict input validation is applied on every SI endpoint
    (length and role caps, NFKC normalization, JSON-only bodies); spoofed `cf-connecting-ip` /
    `x-forwarded-for` does not bypass the rate limit on `chat`/`analyze-jd`; the Step 11

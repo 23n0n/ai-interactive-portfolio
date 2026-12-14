@@ -22,9 +22,11 @@ examples/
     README.md                                  # the prototype's own README
     adr/ADR-0001-local-data-demo.md            # the DEVIATION REGISTER — read this first
     docs/PROJECT_REFERENCE_ARCHITECTURE.md     # its design system, routes, surfaces
-    src/                                       # components, pages, a typed local data layer, tests
-    public/                                    # llms.txt, robots.txt, sitemap.xml
-    package.json, vite.config.ts, tsconfig.*.json, vitest.config.ts, eslint.config.js, index.html
+    Cargo.toml, Cargo.lock, rust-toolchain.toml   # Rust workspace (pinned toolchain)
+    crates/                                    # site-model, site-render, site-worker, xtask
+    templates/, styles/, islands/              # askama templates, hand-written CSS, two islands
+    public/                                    # llms.txt, robots.txt, sitemap.xml, fonts/
+    wrangler.jsonc                             # local `wrangler dev` only
   ad-home/                                     # FIXTURE copy of a state home - never point $AD_HOME here
     state/sites.json                           # the durable registry: one row per site
     data/nora-vance/manifest.md                # identity, stack decisions, accounts, URLs
@@ -44,17 +46,19 @@ examples/
 What it **is**:
 
 - A disposable prototype that validates a layout and a voice **before any signup**. It runs locally:
-  `npm install && npm run dev`. No accounts, no keys, no cloud.
-- A real, working Vite + React 19 + TypeScript + Tailwind v4 application with 18 tests, a typed
-  data layer, and a documented design system.
+  `cargo run -p xtask -- build && wrangler dev`. No accounts, no keys, no cloud.
+- A real, working build on the reference front-end stack: a Rust Cloudflare Worker (workers-rs)
+  rendering askama templates server-side, native HTML5 pages that work without JavaScript, two small
+  vanilla islands, hand-written CSS, 24 cargo tests, a typed local data module and a documented
+  design system.
 - An illustration of the machine-readable surfaces in miniature — it ships `public/llms.txt`,
   `public/robots.txt` and `public/sitemap.xml`.
 
 What it is **not** — and this matters:
 
-- **Not the frozen reference stack.** It deliberately uses a Vite client SPA instead of
-  TanStack Start (SSR) + Cloudflare, and a **typed local data layer instead of Supabase**. It has no
-  SSR, no Workers, no Turnstile, no edge functions and no CI. The deviation register names each one.
+- **Not the full reference stack.** It runs the reference Worker, templates and islands locally,
+  but uses a **typed local data module instead of Supabase**. It has no Turnstile, no edge functions,
+  no KV-versioned cache, no deploy pipeline and no CI. The deviation register names each one.
 - **Not a security example, and it claims no security boundary.** No RLS, no auth, no storage rules,
   no rate limits. `ADR-0001` states plainly that security controls are *not claimed* for this build.
   Do not read anything here as a template for the hardened path — for that, the authority is

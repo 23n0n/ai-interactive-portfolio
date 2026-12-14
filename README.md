@@ -74,7 +74,7 @@ ships as the reference (below).
 | `AGENTS.md` | **The contract.** The agent's instructions: the six stages, the four owner gates and the non-negotiables. The place to start. |
 | `references/` | The knowledge package, loaded by the agent one stage at a time: intake, design, build, deploy, security, assurance, distribution, operations, pitfalls, state layout, harness notes, the `jev` SI security layer (pre-provider screening of visitor text, `references/prompt-guard.md`), the contact form with its mail delivery and inbox (`references/contact-form.md`), the admin second factor (`references/admin-mfa.md`), and the frozen schema split by domain. |
 | `scripts/` | The distribution's own tools: five shell helpers for workspace state (workspace home and lock handling — `ad-home.sh` plus the sourced `ad-lock.sh` — a new site `ad-new-site.sh`, updates `ad-update.sh`, status `ad-status.sh`) and `check-docs.py`, which checks this repository's internal consistency (see **Checks** below). |
-| `examples/` | `examples/edge-functions/` holds the two reference edge functions — the contact worker route and the admin second-factor gate — with their tests. A worked run. `examples/ad-home/` shows the on-disk state a registered site produces — registry, manifest, decisions log and run reports — and `examples/local-sandbox/` is the throwaway no-account prototype the intake stage can offer: a runnable Vite + React app with its own tests, docs and ADR, wired to flat dummy files instead of a database. |
+| `examples/` | `examples/edge-functions/` holds the two reference edge functions — the contact worker route and the admin second-factor gate — with their tests. A worked run. `examples/ad-home/` shows the on-disk state a registered site produces — registry, manifest, decisions log and run reports — and `examples/local-sandbox/` is the throwaway no-account prototype the intake stage can offer: a runnable miniature of the frozen stack — server-rendered native HTML5, hand-written CSS, a typed data module and two islands — with its own tests, docs and ADR, wired to flat dummy files instead of a database. |
 | `skills/` | The **convention for optional per-harness wrappers**: if a harness discovers skills only in a fixed directory, its adapter is one file, `skills/<harness>/SKILL.md`, that does nothing but point at `AGENTS.md`. No wrapper ships here — the tree holds only `skills/README.md` — and `references/harness.md` §5 carries the template. |
 | `GUIDE_FOR_HUMANS.md` | Human-followed walkthrough and step-by-step technical reference. |
 | `SKILL_INTERACTIVE_PORTFOLIO.md` | Skill definition and procedure, including the design questionnaire. |
@@ -109,12 +109,20 @@ keeps your content and your SI key out of a visitor's reach, and runs the few in
 the chat about you, the admin panel and the gated CV download — for you. What that protection
 actually is, and what it is not, is spelled out under **Security** below:
 
-- **Hosting:** Cloudflare Workers + Static Assets, deployed with Wrangler.
+- **Hosting:** Cloudflare Workers + Static Assets, deployed with Wrangler 4 — a private staging
+  link first, then your own domain.
+- **Server:** one Rust Worker that renders every page on the server from compiled, auto-escaping
+  templates, caches it at the edge and sets the security headers itself.
+- **Front end:** native HTML5. Every page works without JavaScript; the few interactive pieces are
+  small, separately loaded scripts that only enhance a page that already works.
+- **Styling:** hand-written CSS with design tokens and a documented class contract; fonts are
+  self-hosted, so a visit makes no third-party font request.
+- **Build:** a Rust build tool writes the finished, hashed assets — no bundler and no Node build
+  step.
 - **Data:** Supabase Postgres with row-level security, Auth, Storage and Edge Functions.
-- **Front end:** React 19 + Vite + TanStack Start (SSR) and TanStack Router.
-- **Styling:** Tailwind CSS v4 + shadcn/ui.
 - **Protection:** Cloudflare Turnstile.
-- **Toolchain:** Bun and Wrangler 4.
+- **Checks and delivery:** formatting, lint and test gates on every change, security scanners, and
+  GitHub Actions deploys — staging automatically, production only on request.
 - **The site's own SI features:** the AI provider behind them is **your choice** — DeepSeek is the
   reference provider and the default, called from server-side functions with the key held
   server-side, and a different provider is a decision the agent records rather than one it makes for
@@ -123,8 +131,9 @@ actually is, and what it is not, is spelled out under **Security** below:
   by default and switched off only if you say so.
 - **Database:** `DATABASE_SCHEMA.md` is the source of truth and is not edited to fit a shortcut.
 
-None of this names a version number: the stack choices are fixed, but the agent always resolves the
-**newest available** version of each package and records what it installed.
+None of this names a version number beyond the frozen majors: the stack choices are fixed, but the
+agent always resolves the **newest available** version of each tool and dependency and records what
+it installed.
 
 If something genuinely cannot be done on this stack, the agent stops and asks you rather than
 swapping it silently and mentioning it later. That is the **no silent swaps** rule
@@ -150,7 +159,7 @@ and reached by the public only through vetted views.
   view layer with SQL, never by eye (`references/secure.md` §4).
 - **Writing.** Nothing is written from the browser. Every mutation goes through a server-side edge
   function holding the service-role key. That key bypasses row-level security entirely, so it never
-  reaches the browser bundle and a secret scan runs over what actually ships — a leaked service-role
+  reaches anything sent to the browser and a secret scan runs over what actually ships — a leaked service-role
   key is total read and write access, and no policy mitigates it.
 - **Your SI key.** The provider key — DeepSeek by default — lives as a server-side
   secret, read only inside the edge function that calls the model. It is never in the browser, never
@@ -173,9 +182,11 @@ and reached by the public only through vetted views.
   so a session that has not completed the second factor cannot write. Every change to a role,
   password, MFA enrolment or account status revokes the affected sessions.
 - **Transport and the browser.** HTTPS only, HSTS for at least 180 days, and a per-response header
-  suite: a content-security policy with a per-response nonce and no `unsafe-inline` scripts,
-  `frame-ancestors 'none'` on every page, `nosniff`, a referrer policy and a permissions policy. If
-  the database is unreachable the site fails closed rather than serving stale content.
+  suite set by the Worker: a strict content-security policy (`default-src 'none'`, no
+  `unsafe-inline`, the one inline script allowed only by its hash), `frame-ancestors 'none'` on
+  every page, `nosniff`, a referrer policy and a permissions policy. Variant spellings of a URL
+  redirect to the one canonical address. If the database is unreachable the site fails closed
+  rather than serving stale content.
 - **Uploads.** The public image bucket is for publishable material only and says so in the admin
   screen. Uploaded images are decoded, re-encoded and stripped of metadata before they are stored,
   SVG is excluded, and approved external images are copied into controlled storage rather than
@@ -205,6 +216,5 @@ quietly left in place.
 
 [Unlicense](LICENSE) — public domain, no attribution required. The dedication covers the whole
 history: every commit, tag and release, not only the current version. What is not the author's to
-release carries its own terms, listed in [`THIRD-PARTY.md`](THIRD-PARTY.md): the shadcn/ui-derived
-demo components (MIT), the demo's dependencies, the bundled Libron typeface (OFL), and the recorded
-model output.
+release carries its own terms, listed in [`THIRD-PARTY.md`](THIRD-PARTY.md): the demo's
+dependencies, the bundled Libron typeface (OFL), and the recorded model output.

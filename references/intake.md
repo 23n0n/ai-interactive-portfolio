@@ -281,9 +281,11 @@ the hand-held path — not a tier, not a separate product.
 
 **What it is** — a 100% local, disposable prototype:
 
-1. Scaffold a throwaway Vite + React + Tailwind app in a temp folder (no repo, no accounts, no
-   cloud).
-2. **Dummy DB = flat files.** A small `dummy/` directory of JSON/TS modules (`profile.json`,
+1. Scaffold a throwaway folder of plain HTML and CSS (one `index.html`, one stylesheet, at most one
+   small script), served by any static file server, in a temp folder (no repo, no accounts, no
+   cloud, no Rust). Write the stylesheet the way the real build will — tokens as CSS custom
+   properties and authored class names (`references/design.md` §2) — so the look carries over.
+2. **Dummy DB = flat files.** A small `dummy/` directory of JSON files (`profile.json`,
    `content.json`, `sections.json`) exposing the **same shape** the real build reads: name, title,
    `elevator_pitch`, status, target stages; site content (headline, pitch, CTA…); section order.
 3. Render a single-page approximation (Main Character → about → skills → experience) fed by those files,
@@ -358,8 +360,8 @@ Facts:
 - What it is for: the code repository plus the build / validate / deploy automation (CI/CD). Free.
 - Sign up with email, password and username, verify the confirmation email, and **enable 2FA** —
   mandatory for this project's security bar.
-- Create the project repository. It may be **Public or Private**; add `.gitignore: Node` and a
-  license.
+- Create the project repository. It may be **Public or Private**; add a Rust `.gitignore`
+  (plus `node_modules/` and `dist/`) and a license.
 - CI secrets live under **Settings → Secrets and variables → Actions**, with Environments `staging`
   and `production` — the credential procedure is in `references/deploy.md`.
 
@@ -377,11 +379,13 @@ Facts:
   - Widget name: e.g. `portfolio-cv`.
   - **Hostname**: your domain — or `*` while developing.
   - **Widget mode: Managed**.
-  - It issues two keys. The **Site key** is public — it goes in the browser (`VITE_TURNSTILE_SITE_KEY`,
-    a `VITE_` build-time variable). The **Secret key** is private — server-side only, set as a
+  - It issues two keys. The **Site key** is public — the Worker writes it into the page at runtime
+    (a Worker setting, never a build-time variable). The **Secret key** is private — server-side only, set as a
     Supabase secret. **Never swap them**, and the secret must never reach the browser.
 - **Workers**: create a Worker (name e.g. `my-portfolio`). Deploying happens later from CI — this
-  step only **reserves the name**.
+  step only **reserves the name**. Also create two **KV namespaces** (one for `preview`, one for
+  production) for the content-version cache key; their ids are stored as GitHub variables
+  (`references/deploy.md`).
 - **Custom domain** (after the first deploy): Worker → Settings → Domains & Routes → Add → Custom
   domain; add the apex and `www`. Cloudflare provisions DNS automatically when the domain is on
   Cloudflare DNS (§7.5).
@@ -404,14 +408,15 @@ Facts:
 - The Project URL is `https://<project-ref>.supabase.co`. The `<project-ref>` is a **22-character
   string** and is the value `supabase link --project-ref ...` needs.
 - **API keys** (Project Settings → API):
-  - **Publishable key** (`sb_publishable_...`) — public, safe in the browser (build variable
-    `VITE_SUPABASE_PUBLISHABLE_KEY`).
+  - **Publishable key** (`sb_publishable_...`) — public, safe in the browser; the Worker holds it as
+    a Worker secret (`SUPABASE_PUBLISHABLE_KEY`, with `SUPABASE_URL`) and writes it into the page
+    at runtime — there is no build variable.
   - **Service role key** (`sb_secret_...`) — private, server-side only (set as a Supabase secret).
 - Keep the project on the **free tier** — this build deliberately uses no paid features.
 - **Where secrets live:** server storage only — **Supabase secrets** (for the edge functions) and
-  **Wrangler secrets** (for the Cloudflare Worker). Secrets never go in `.env.local`, which holds
-  **PUBLIC build-time variables only** and is gitignored; no secret may appear in the browser
-  bundle. The security rules are in `references/secure.md`.
+  **Wrangler secrets** (for the Cloudflare Worker). Secrets never go in the repository,
+  `dist/` or a build input; local runs read a gitignored `.dev.vars`; no secret may appear in the
+  shipped output. The security rules are in `references/secure.md`.
 
 ### 7.4 The SI provider key — server-side only
 
@@ -433,7 +438,7 @@ supabase secrets set TURNSTILE_SECRET=<cloudflare-turnstile-secret> \
   deepseek=<sk-...>
 ```
 
-- It must never reach the browser: the built bundle must not contain `sk-` (DeepSeek),
+- It must never reach the browser: the built output (`dist/` and the Worker bundle) must not contain `sk-` (DeepSeek),
   `sb_secret_` (service role) or `0x3…` (Turnstile secret).
 
 ### 7.5 Domain — your own web address (optional, recommended)

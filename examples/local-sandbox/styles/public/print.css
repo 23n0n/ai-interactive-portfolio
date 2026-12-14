@@ -1,0 +1,7 @@
+/* Print: hide site chrome when the CV is saved as PDF. */
+@media print {
+  .site-header, .site-footer, .skip-link, .no-print { display: none !important; }
+  body { background: var(--white) !important; }
+  .cv { padding: 0; border: 0; border-radius: 0; }
+  .cv__head, .cv__foot { border-color: var(--ink); }
+}

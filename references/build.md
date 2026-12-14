@@ -22,81 +22,143 @@ choice:
 
 | Layer | Reference choice |
 |---|---|
-| Hosting | Cloudflare Workers + Static Assets (`@cloudflare/vite-plugin`) + Wrangler 4 |
-| Data | Supabase (Postgres + RLS, Auth, Storage, Edge Functions) |
-| Front end | React 19 + TypeScript + Vite + TanStack Start (SSR) + TanStack Router |
-| Styling | Tailwind CSS v4 + shadcn/ui |
+| Hosting | Cloudflare Workers + Static Assets (`ASSETS` binding) + Wrangler 4 |
+| Server | One Rust Worker (workers-rs, built by `worker-build --release`) that renders every HTML page server-side |
+| Templates | askama (compile-time, auto-escaped) in `templates/` |
+| Front end | Native HTML5 — every page works without JavaScript; small vanilla ES-module islands for the rest |
+| Styling | Hand-written CSS in `styles/`: `tokens.css` + a documented class contract; self-hosted subset woff2 fonts |
+| Build | Rust `xtask` (`cargo run -p xtask -- build`): hashed, minified assets in `dist/site` plus `dist/asset-paths.rs`; no bundler, no Node build step |
+| Data | Supabase (Postgres + RLS, Auth, Storage, Edge Functions on Deno) — the Worker reads public data server-side |
 | Protection | Cloudflare Turnstile |
-| Toolchain | Bun + Wrangler 4 (newest available of each) |
+| Toolchain | Rust stable pinned in `rust-toolchain.toml`, `Cargo.lock` committed, Wrangler 4; Node only for Wrangler and the islands' `node --test` |
 | SI features | The owner's choice; **DeepSeek** is the reference, called server-side, key held server-side |
 
-**Prerequisites** — install and verify these before the first `bun create vite`. The toolchain
-requires them, and none of the versions below are guesswork (CI pins the Supabase CLI):
+**Prerequisites** — install and verify these before the first `cargo new`. None of the versions
+below are guesswork (CI pins the Supabase CLI):
 
 | Tool | Version | Install | Check |
 |---|---|---|---|
-| Node.js | **newest LTS** — the toolchain requires it (Vite, TanStack Start and Wrangler all build on it; `nodejs_compat` in `wrangler.jsonc` is not a substitute for it locally) | macOS: `brew install node`; Windows: installer from https://nodejs.org (LTS); Linux: `nvm install --lts` | `node -v` → the newest LTS or newer |
-| Bun | **newest 1.x available** — resolve it, never pin an older release (`AGENTS.md` §7) | `curl -fsSL https://bun.sh/install \| bash` (or `brew install bun`) | `bun -v` |
+| Rust (rustup) | the stable release pinned in `rust-toolchain.toml`, with the `wasm32-unknown-unknown` target, `rustfmt` and `clippy` | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh`; the pin file makes rustup fetch the rest | `rustc -V` and `rustup target list --installed` |
+| worker-build | **newest 0.x matching the `worker` crate series** — resolve it, never pin an older release (`AGENTS.md` §7) | `cargo install worker-build --locked` | `worker-build --version` |
+| Node.js | **newest LTS** — needed only for Wrangler and the islands' jsdom tests, never to build the site | macOS: `brew install node`; Windows: installer from https://nodejs.org (LTS); Linux: `nvm install --lts` | `node -v` → the newest LTS or newer |
+| Wrangler | **newest 4.x available** — the stack freezes the major, not the release (`AGENTS.md` §7) | a `devDependency` of the minimal `package.json`, run as `npx wrangler` | `npx wrangler --version` → `4.x` |
 | git | any current release | `brew install git` (macOS) or your package manager | `git --version` |
 | Supabase CLI | **newest available** — CI pins the same version so local and CI agree; a mismatch breaks `supabase db push` (`AGENTS.md` §7) | `brew install supabase/tap/supabase` (or `npm i -g supabase`) | `supabase --version` |
-| Wrangler | **newest 4.x available** — the stack freezes the major, not the release (`AGENTS.md` §7) | none — run it through `bunx` (e.g. `bunx wrangler deploy`); no global or project install needed | `bunx wrangler --version` → `4.x` |
+| Deno | newest 2.x — edge functions and their tests | `brew install deno` (or the installer at https://deno.com) | `deno --version` |
 
 Verify before you start:
 
 ```sh
-node -v && bun -v && git --version && supabase --version
+rustc -V && rustup target list --installed && worker-build --version && node -v && npx wrangler --version && git --version && supabase --version
 ```
 
-Expect four version lines, with `bun` reporting the newest release.
+Expect a version on every line and `wasm32-unknown-unknown` in the target list. A package manager's
+own `rustc` usually has no `wasm32` standard library and ignores `rust-toolchain.toml` — put the
+rustup toolchain first on `PATH` (`references/pitfalls.md` C5).
 
-Dependency set (exact majors; nothing more is required for the scaffold — install the newest release
-of each, `AGENTS.md` §7):
+Versions: the stack freezes majors, not releases (`AGENTS.md` §7). Resolve the newest `worker`
+(workers-rs), `askama`, `worker-build`, Wrangler 4.x and the Rust stable release, then **record
+them in the manifest** (`references/state-layout.md`) and keep them in `Cargo.lock`, the pin file
+and `package.json`.
 
-- Base: `react@19`, `react-dom@19`, `typescript`, `vite`, `@vitejs/plugin-react`.
-- Routing/SSR: `@tanstack/react-router`, `@tanstack/react-start`, `@tanstack/router-plugin`.
-- Hosting: `@cloudflare/vite-plugin`.
-- Styling: `tailwindcss`, `@tailwindcss/vite`; shadcn/ui via `bunx shadcn@latest init`.
-- Data: `@supabase/supabase-js`.
-- Admin editor: TipTap (`@tiptap/react` and its starter extensions, added at Stage 3.4).
+**Repository layout** (the shape the later stages, the gates and `references/deploy.md` assume):
+
+```text
+Cargo.toml  Cargo.lock  rust-toolchain.toml  deny.toml
+wrangler.jsonc  budgets.json  package.json  package-lock.json
+crates/
+  site-model/    typed data (documents, blocks, sections); no I/O, no HTML
+  site-render/   route table + askama page structs (+ askama.toml); pure functions of typed data
+  site-worker/   HTTP entry, routing, headers, CSP, cache, Supabase reads, build.rs
+  sanitizer/     the HTML allow-list (the only raw-HTML producer)
+  contracts/     contract tests: routes, headers, escaping, classes, islands, wasm graph
+  xtask/         build tooling: assets, hashing, budgets, deploy-config, live checks
+templates/       askama: layouts/  partials/  pages/  blocks/  errors/  admin/
+islands/         <name>/<name>.js + tests/*.test.js   (core/ holds boot.js and shared helpers)
+styles/          tokens.css  public/  admin/  CLASSES.md
+static/          byte-static files copied into dist/ (favicon, robots, security.txt)
+contracts/       routes.yaml and the written contracts the tests read
+vendor/          third-party browser code with its licence notes (editor, if any)
+supabase/        migrations/  functions/  config.toml
+dist/            build output — git-ignored, never committed
+```
+
+Rules for the split: `site-model` and `site-render` depend on no I/O crate; only `site-worker`
+touches `worker`. Host-only crates (`contracts`, `xtask`, and any generator) must **never** become
+normal dependencies of `site-worker` — the Worker's wasm graph has to stay small, and a contract
+test enforces it (`cargo tree -p site-worker --target wasm32-unknown-unknown` must list none of
+them).
 
 Steps:
 
-1. `bun create vite` → choose the `react-ts` template.
-2. Add the dependencies above.
-3. `bunx shadcn@latest init`.
-4. Write `.npmrc` with `registry=https://registry.npmjs.org/` (§1.1) and commit it — the file is
-   part of the scaffold, not a local preference.
-5. `vite.config.ts`: `react()`, `tailwindcss()`, `tanstackStart()`, `cloudflare()`, with the SSR
-   environment configured.
-6. `wrangler.jsonc`: worker name, `nodejs_compat`, and a `preview` environment (persistent
-   `workers.dev`, `noindex`).
-7. Generate the lockfile from the public registry and commit it with the project.
+1. `git init`; write `rust-toolchain.toml` (stable channel, `wasm32-unknown-unknown`, `rustfmt`,
+   `clippy`), a workspace `Cargo.toml` (`resolver = "3"`, edition 2024, shared dependency versions in
+   `[workspace.dependencies]`, `unsafe_code = "forbid"`, `dbg_macro`/`todo`/`unimplemented` denied)
+   and a release profile tuned for size (`opt-level = "z"`, `lto`, `codegen-units = 1`,
+   `panic = "abort"`; **do not set `strip`** — `worker-build` needs the custom sections).
+2. Create the six crates. Write `crates/site-render/askama.toml` with `dirs = ["../../templates"]` (relative to the crate, which
+   is where askama reads it) and keep the default HTML auto-escape.
+3. `site-model`: the typed shapes for profile, sections, `ContentDoc` and blocks. `site-render`:
+   the route table (one row per route: path pattern, method, cache class, allowed query names,
+   `serve: worker | asset`) and one askama struct per page, plus `layouts/base.html` (skip link,
+   one `h1`, landmarks, the hashed inline theme-boot script, `<script type="module">` boot at the end
+   of `<body>`).
+4. `site-worker`: `fetch` entry, route dispatch from the route table, security headers and CSP,
+   Cache API, Supabase reads, `build.rs` that includes `dist/asset-paths.rs` (with a fallback empty table when the file is
+   absent, so `cargo test` works before `xtask build`). Public Supabase values
+   and secrets are **runtime Worker secrets** (`wrangler secret put`), never build variables;
+   `wrangler.jsonc` has no `vars` and nothing secret-looking.
+5. `xtask build`: bundles `styles/` into one hashed stylesheet, copies `islands/**` and `vendor/**`
+   as one hashed module tree, copies `static/**`, writes `dist/site/**`, `dist/manifest.json`,
+   `dist/csp-hashes.rs` and `dist/asset-paths.rs`. **Order is load-bearing: assets first, then the
+   Worker**, because the hashed URLs are compiled into it.
+6. `wrangler.jsonc`: worker name, `main` pointing at the `worker-build` output, `assets` with
+   `binding: "ASSETS"`, `html_handling: "auto-trailing-slash"`, `not_found_handling: "none"` and a
+   `run_worker_first` list derived from the route table (every HTML route goes to the Worker;
+   only byte-static files are served straight from assets), the `CONTENT_VERSION` KV binding, and a
+   `preview` environment (persistent `workers.dev`, `noindex`). **Bindings do not inherit into
+   `env.*`** — repeat them in every environment (`references/pitfalls.md` G2).
+7. Minimal `package.json` (`wrangler`, `jsdom`; nothing else) with a `test:islands` script, a
+   committed lockfile, and `.npmrc` with `registry=https://registry.npmjs.org/` (§1.1).
+8. Generate `Cargo.lock` and the npm lockfile and commit both. Add `deny.toml` (advisories, licences,
+   bans) so `cargo-deny` can run in CI.
 
-### 1.1 Dependency source hygiene — public registry only
+### 1.1 Dependency source hygiene — public registries only
 
-**Rule: resolve every package from the public npm registry (`registry.npmjs.org`). Never ship a
-lockfile that resolves through a private package mirror or a sandbox cache.**
+**Rule: resolve every crate from crates.io and every npm package from `registry.npmjs.org`. Never
+ship a lockfile that resolves through a private mirror or a sandbox cache, and commit both
+lockfiles.**
 
-Why: some SI/cloud scaffolds pin their lockfile to a private mirror that GitHub Actions runners
-cannot reach. The first fresh `bun install --frozen-lockfile` in CI returns 403, so CI breaks
+Why: some SI/cloud scaffolds pin a lockfile to a private mirror that GitHub Actions runners cannot
+reach. The first fresh `cargo build --locked` or `npm ci` in CI then fails with `403`, so CI breaks
 **silently**, and every dependency bump fails the same way (Dependabot included). The failure is
 invisible locally, where the mirror is reachable.
 
 Procedure:
 
-1. Add `.npmrc` with `registry=https://registry.npmjs.org/`.
-2. Delete and regenerate the lockfile.
-3. Confirm `bun install --frozen-lockfile` is green **in CI**, not only locally.
-4. All runtime deps are public. There is no reason to depend on a third-party mirror.
+1. Add `.npmrc` with `registry=https://registry.npmjs.org/`; leave `.cargo/config.toml` free of
+   `[source]` replacement and `[registries]` blocks.
+2. Delete and regenerate both lockfiles; grep them for any host other than `crates.io`,
+   `index.crates.io` and `registry.npmjs.org`.
+3. Confirm `cargo build --locked` and `npm ci` are green **in CI**, not only locally.
+4. All runtime dependencies are public. There is no reason to depend on a third-party mirror.
 
 ### 1.2 Scaffold gate
 
 ```sh
-bun install --frozen-lockfile && bun run typecheck && bun run lint && bun run build
+cargo fmt --all --check \
+  && cargo clippy --workspace --all-targets --locked -- -D warnings \
+  && cargo test --workspace --locked \
+  && cargo run --locked -p xtask -- build \
+  && (cd crates/site-worker && worker-build --release) \
+  && npm ci && npm run test:islands \
+  && npx wrangler deploy --dry-run --config wrangler.jsonc
 ```
 
-All four green, and `bun run dev` serves the app. The committed `.npmrc` pins the public registry; a
-scaffold that ships without it is not complete. Do not start Stage 3.2 until this passes.
+All green, the wasm-graph contract test included, and `npx wrangler dev --local` (with
+`CLOUDFLARE_API_TOKEN` unset) serves `/` with a `200`, a strict CSP header and the page readable with
+JavaScript disabled. The committed `.npmrc` pins the public registry; a scaffold that ships without
+it is not complete. Do not start Stage 3.2 until this passes.
 
 ## 2. Data layer — gate only
 
@@ -174,47 +236,60 @@ Rules:
 2. **Accessible.** Contrast AA, visible focus states, full keyboard navigation,
    `prefers-reduced-motion` respected.
 3. **Approved design system only.** Tokens, type scale, spacing rhythm, motion and card style come
-   from the approved design contract (`references/design.md`).
+   from the approved design contract (`references/design.md`) and reach the page as CSS custom
+   properties and documented classes (`styles/CLASSES.md`).
+4. **Server-rendered, complete without JavaScript.** Each section is an askama partial rendered
+   into the page by the Worker, with its `id`, one heading and real content in the first response.
+   An island may only enhance (reveal, toggle, copy button); a section whose content exists only
+   after a script runs is a defect.
+5. **One class contract.** Templates use only classes defined in `styles/`; a contract test fails on
+   a class that appears in a template and nowhere in CSS (or in the documented hook-class list), and
+   on a hook class that CSS and script disagree about.
 
-### 3.1 Deferred-section anchor rule — required
+### 3.1 Anchor rule — required
 
-Heavy below-the-fold sections are lazy-mounted on scroll to keep the entry chunk small. That breaks
-native `#hash` anchors and scroll-to-section links: the target element is not mounted yet, and
-hydration can also swap out the server-rendered copy until the chunk loads. Result: a link to a
-footer block (e.g. "Download CV", "Contact") only works after the page has been scrolled through.
-**This bug reproduces only on first load after a fresh install** — it hides in warm navigations.
+Every section carries a stable `id`, and every hash link on the site (`#contact`, `#download-cv`,
+footer and navigation links) must land on it **on the first load**, with and without JavaScript.
+Because the sections are in the server-rendered HTML, the target exists from the first byte; what
+still breaks anchors is the layout around it.
 
-Wherever a section is deferred, the mechanism has two parts:
+Rules:
 
-1. **Declare anchors.** Each deferred section declares the anchor ids it renders.
-2. **Route the hash through a driver.** A small shared driver routes a hash (URL load or in-page
-   link) to the owning section, **forces that section to mount immediately**, then scrolls once the
-   element actually exists (e.g. a `MutationObserver`), **re-asserting after layout settles**.
+1. **Declare anchors.** The anchor ids a page offers are listed once (the section registry or the
+   route row) and the navigation is generated from that list, never typed twice.
+2. **Offset for the sticky bar.** Every anchor target has `scroll-margin-top` at least the height of
+   the sticky navigation, taken from a token, so the heading is not hidden under it.
+3. **No late layout shift.** An island that injects content above a target (banner, widget) reserves
+   its space in CSS before it runs; otherwise the page jumps after the browser has scrolled.
+4. **Collapsed targets open.** If a target sits inside a `<details>` or a tab panel, the hash must
+   open it (CSS `:target` plus a tiny `hash-anchor` island for what CSS cannot do); the no-JS state
+   shows the content expanded.
+5. **Smooth scrolling is optional.** `scroll-behavior: smooth` only inside
+   `@media (prefers-reduced-motion: no-preference)`.
 
-Rule: route **every** scroll-to-section click through that driver. Never assume the element is
-present. Verify on a cold first load, not after scrolling.
-
-Gate: typecheck, lint and build green; browser check on desktop and mobile; every anchor reaches
-its section on first load; the cold-load anchor test passes for every advertised anchor.
+Gate: build and tests green; browser check on desktop and mobile; every advertised anchor reaches its
+section on first load.
 
 **Cold-load anchor test (required).** With the built site, for **every** advertised anchor id: open
-`/#<anchor>` in a fresh browser context (empty cache, no prior scroll) and assert the target section
-is mounted and in view within 2 s; then repeat each one as an in-page click from the top of the page.
-Playwright/Puppeteer is enough — the point is a cold context, because a warm reload hides this bug.
-The gate is not "typecheck green"; it is "every anchor landed on first load, on desktop and mobile
-widths".
+`/#<anchor>` in a fresh browser context (empty cache, no prior scroll) and assert the target is in
+view and not covered by the sticky bar within 2 s; repeat it with JavaScript disabled; then repeat
+each one as an in-page click from the top of the page. Playwright/Puppeteer is enough — the point is a
+cold context, because a warm reload hides layout-shift bugs. The gate is not "tests green"; it is
+"every anchor landed on first load, on desktop and mobile widths".
 
 ## 4. Content model and knowledge base
 
-**Content is data, not JSX.** Collections, hubs and documents are typed data in Supabase behind
+**Content is data, not markup in code.** Collections, hubs and documents are typed data in Supabase behind
 public read-only views. Pages, internal links and related links derive from the same source of
 truth. Seeds exist only to populate an empty database.
 
 ### 4.1 Typed block model
 
 Blocks admins can author: `p`, `h2`, `h3`, `list`, `steps`, `table`, `checklist`, `callout`,
-`diagram`, and sanitized `rich` HTML. Runtime rendering is per block type — never
-`dangerouslySetInnerHTML` on unsanitized content.
+`diagram`, and sanitized `rich` HTML. Each block type has one askama partial in
+`templates/blocks/`; text is auto-escaped, and `rich` is the only block whose HTML is inserted raw —
+and only the output of the `sanitizer` crate (the single `|safe` use, listed in the escaping
+contract). No other template may use `|safe` on stored content.
 
 ### 4.2 `ContentDoc` shape
 
@@ -227,11 +302,12 @@ here. `slug` is a `content_docs` column, not a key in `doc`.
 1. Create the collections the owner chose in the questionnaire. The reference has nine: `services`,
    `expertise`, `articles`, `experience`, `certifications`, `technologies`, `speaking`, `glossary`,
    `resources`.
-2. Seed the first documents; runtime renders from the database, seeds do not ship as JSX.
+2. Seed the first documents; runtime renders from the database, seeds do not ship as templates.
 3. Build hub and document routes with **server-side related-link resolution** — direct refs,
    backlinks and tag matches, ~6 limit. Navigation uses lightweight summaries, not full documents.
 4. Build the admin surface:
-   - TipTap WYSIWYG editor.
+   - A rich-text editor island (vendored ProseMirror with its licence notes in `vendor/`, no CDN)
+     that works on an admin page whose plain `<textarea>` fallback still saves.
    - KB image library (public bucket, admin-only writes, 5 MB limit, MIME allow-list
      `png/jpeg/webp/gif` — **no SVG**, server-side filenames). The library states, in the admin UI,
      that **every upload is public**: the bucket serves object URLs to anyone holding them, so it
@@ -243,8 +319,9 @@ here. `slug` is a `content_docs` column, not a key in `doc`.
    - Related-pages picker fed by the live catalog.
    - SI content helpers — tag generation, FAQ-label generation and content generation via the
      DeepSeek edge functions.
-5. **Sanitize server-side.** A server-side HTML sanitizer runs on all rich content, with an
-   allow-list (`<img>` over **https** only, no `data:` URIs, hosts limited to the CSP `img-src`
+5. **Sanitize server-side.** The `sanitizer` crate (a real HTML parser, not regular expressions)
+   runs on all rich content at render time in the Worker — a write-path check is an extra layer,
+   never a replacement — with an allow-list (`<img>` over **https** only, no `data:` URIs, hosts limited to the CSP `img-src`
    allowlist — `http:` sources are mixed content and third-party origins are tracking pixels, so
    self-hosted objects are the default). Uploads are re-encoded server-side after the format is
    verified against the bytes, metadata is stripped, pixel/decompression limits apply, and anything
@@ -262,6 +339,10 @@ and `data:` URIs.
 ## 5. Interactive features
 
 ### 5.1 SI chat and JD analysis
+
+The chat and JD surfaces are islands over server-rendered markup: the page, the privacy notice and
+the non-SI alternatives are in the HTML without JavaScript; the island only streams the answer from a
+Worker route that proxies to the function.
 
 1. Edge functions call the SI provider through a shared client — the reference client is
    `_shared/deepseek.ts` and the reference provider is DeepSeek (the default, not a requirement); the
@@ -293,7 +374,9 @@ and `data:` URIs.
 
 ### 5.2 CV download (Turnstile-gated)
 
-1. Edge function `generate-cv`; Turnstile widget in the download dialog.
+1. Edge function `generate-cv`; a native `<dialog>` with the Turnstile island (the public site key is
+   written into the page by the Worker at runtime). The browser talks to a Worker route, never to
+   the function directly (§5.3).
 2. **Server-side `siteverify`** — never trust a client-side result. The endpoint accepts `GET`, `HEAD`
    and `POST`. The Turnstile challenge is verified server-side on the `POST` only; `GET` and `HEAD`
    carry the short-lived single-use signed download token — no accepted method is unverified and no
@@ -375,7 +458,8 @@ tokenless non-`OPTIONS` request returns `401` even for an unsupported method.
 
 ### 5.5 Seasonal banners
 
-Recurring seasonal banners driven by the `holiday_banners` table, with dismissal logic. Seed rows
+Recurring seasonal banners driven by the `holiday_banners` table, rendered by the Worker with the
+banner's space reserved in CSS; dismissal is a small island using the shared storage helper. Seed rows
 are in `references/schema/seeds.md`.
 
 ### 5.6 Threat model — read once
@@ -387,8 +471,8 @@ as attack protection.
 
 Gate: wrong method returns `405` with `Allow`; non-JSON body returns `415`; bad tokens are rejected;
 happy paths work end to end; admin functions reject missing, forged and non-admin tokens; SI
-endpoints return `429` after a burst; no key material in the browser bundle (no `sk-`,
-`sb_secret_` or `0x3…` shapes in `dist/`).
+endpoints return `429` after a burst; no key material in the shipped output (no `sk-`,
+`sb_secret_` or `0x3…` shapes in `dist/` or in the built Worker `crates/site-worker/build/`).
 
 ## 6. Build gates
 
@@ -397,11 +481,11 @@ it; never proceed and mention it later.
 
 | Sub-stage | Gate |
 |---|---|
-| Scaffold | `bun install --frozen-lockfile && bun run typecheck && bun run lint && bun run build` green; `bun run dev` serves the app; lockfile resolves from the public npm registry in CI; committed `.npmrc` pins `registry.npmjs.org` |
+| Scaffold | the §1.2 command chain green (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --locked` incl. the wasm-graph test, `xtask build`, `worker-build --release`, islands `node --test`, `wrangler deploy --dry-run`); `wrangler dev --local` serves a no-JavaScript page; both lockfiles resolve from the public registries in CI; committed `.npmrc` pins `registry.npmjs.org` |
 | Data layer | `supabase db push` applies cleanly; public read works; anonymous write denied; admin path works (the three behavioural probes of `DATABASE_SCHEMA.md` §12 G, admin reads included); signup is disabled (`enable_signup = false`); a foreign-domain attempt is refused as defence in depth |
-| Sections | typecheck, lint, build green; browser check on desktop and mobile; every anchor reaches its deferred section on first load; cold-load anchor test passes for every advertised anchor (fresh context, desktop + mobile) |
+| Sections | fmt, clippy, tests and build green; browser check on desktop and mobile, with and without JavaScript; class-contract test green; cold-load anchor test passes for every advertised anchor (fresh context, desktop + mobile) |
 | Content model and KB | hub and document pages render from the database; admin create/edit/publish works; related links resolve; sanitizer strips disallowed markup |
-| Interactive features | edge-function guards reject bad method (`405` + `Allow`) and bad body (`415`); Turnstile gate rejects missing (`403`) and dummy (`invalid-input-response`) tokens; rate limits enforced; admin functions reject missing (`401`), forged (`401`) and non-admin (`403`) tokens, and the two ordering cases — `OPTIONS` without a token returns the preflight, and a tokenless non-`OPTIONS` request returns `401` even for an unsupported method; no secret shapes in `dist/`; the CV cache key covers the whole CV input and a `cv_settings` edit purges the cached PDF |
-| Security defaults | wired as part of the build, not after it — full header suite, CORS allowlist, secrets policy, CI secret and dependency scanning; any deviation recorded in an ADR. See `references/secure.md` |
+| Interactive features | edge-function guards reject bad method (`405` + `Allow`) and bad body (`415`); Turnstile gate rejects missing (`403`) and dummy (`invalid-input-response`) tokens; rate limits enforced; admin functions reject missing (`401`), forged (`401`) and non-admin (`403`) tokens, and the two ordering cases — `OPTIONS` without a token returns the preflight, and a tokenless non-`OPTIONS` request returns `401` even for an unsupported method; no secret shapes in `dist/` or the built Worker; the CV cache key covers the whole CV input and a `cv_settings` edit purges the cached PDF |
+| Security defaults | wired as part of the build, not after it — full header suite and the hash-based CSP emitted by the Worker, CORS allowlist, secrets policy, CI secret and dependency scanning; any deviation recorded in an ADR. See `references/secure.md` |
 | Identity | `enable_signup = false`; the admin provisioned by hand and present in an immutable user-id allowlist; account creation and role changes raise an alert |
 | Production readiness | every row of `references/secure.md` §7 satisfied with its artifact, and the evidence list in `references/assurance.md` §2 complete — a release that cannot show the artifacts is not ready |

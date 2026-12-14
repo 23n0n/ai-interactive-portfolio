@@ -1,0 +1,6 @@
+/* Libron (OFL, public/fonts/OFL.txt), self-hosted: no request to a font CDN. Upstream ships four
+   styles, so 500/600 weights resolve to 400/700 instead of being synthesised. */
+@font-face { font-family: "Libron"; src: url("/fonts/Libron-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Libron"; src: url("/fonts/Libron-Italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+@font-face { font-family: "Libron"; src: url("/fonts/Libron-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: "Libron"; src: url("/fonts/Libron-BoldItalic.woff2") format("woff2"); font-weight: 700; font-style: italic; font-display: swap; }

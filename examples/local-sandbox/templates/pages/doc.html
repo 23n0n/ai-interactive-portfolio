@@ -1,0 +1,33 @@
+{% extends "layouts/base.html" %}
+{% block main %}
+<article class="container container--sm page">
+<nav class="breadcrumb" aria-label="Breadcrumb"><a href="/">Home</a><span aria-hidden="true"> / </span><a class="capitalize" href="/{{ doc.collection }}">{{ doc.collection }}</a><span aria-hidden="true"> / </span><span aria-current="page">{{ doc.title }}</span></nav>
+<header>
+<p class="tags">{% for t in doc.tags %}<span class="tag">{{ t }}</span>{% endfor %}</p>
+<h1 class="h1">{{ doc.title }}</h1>
+<p class="lead">{{ doc.description }}</p>
+<p class="muted">{{ doc.intro }}</p>
+</header>
+<div class="prose">
+{% for b in blocks %}
+{% if b.kind == "p" %}<p>{{ b.text }}</p>
+{% else if b.kind == "h2" %}<h2>{{ b.text }}</h2>
+{% else if b.kind == "h3" %}<h3>{{ b.text }}</h3>
+{% else if b.kind == "ul" %}<ul>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ul>
+{% else if b.kind == "ol" %}<ol>{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ol>
+{% else if b.kind == "checklist" %}<ul class="checklist">{% for i in b.items %}<li>{{ i }}</li>{% endfor %}</ul>
+{% else if b.kind == "callout" %}<div class="callout callout--{{ b.tone }}">{% if let Some(t) = b.title %}<p class="callout__title">{{ t }}</p>{% endif %}<p>{{ b.text }}</p></div>
+{% endif %}
+{% endfor %}
+</div>
+{% if !related.is_empty() %}
+<aside class="card related">
+<h2 class="h3">Related</h2>
+<ul>{% for r in related %}<li><a href="/{{ r.collection }}/{{ r.slug }}">{{ r.title }}</a></li>{% endfor %}</ul>
+</aside>
+{% endif %}
+<div class="spaced">
+{% include "partials/chat.html" %}
+</div>
+</article>
+{% endblock %}

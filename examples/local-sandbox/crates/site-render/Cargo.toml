@@ -1,0 +1,15 @@
+[package]
+name = "site-render"
+description = "Route table and askama templates: path in, status and HTML out (no Workers runtime)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+site-model.workspace = true
+askama.workspace = true
+
+[lints]
+workspace = true

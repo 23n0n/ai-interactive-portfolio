@@ -53,7 +53,7 @@ where the artifact contains operational data, never a token, a key or a row of p
 | 4 | View-option, `SECURITY DEFINER` and `storage.objects` sweeps | the three perimeter checks in `references/secure.md` §4.1–4.3 return zero findings | `references/secure.md` §4 |
 | 5 | Projection and predicate tests per `private.api_*` view, with negative tests for every private field | the definer layer exposes exactly the allowlisted columns and rows | `references/secure.md` §4.1 (the view allowlist, the projection/predicate test and the negative tests) |
 | 6 | The admin-function case matrix for **every** service-role endpoint, plus the ordering cases | no endpoint can be reached without a verified caller, and no path returns before the check | `references/secure.md` §3, `DATABASE_SCHEMA.md` §9 |
-| 7 | Live header and route results | CSP with the nonce matching hydration, `frame-ancestors` on every HTML response, HSTS, `nosniff`, referrer and permissions policies, `405`/`415` guards | `references/secure.md` §5 |
+| 7 | Live header and route results | strict CSP with every inline-script hash matching the built page, `frame-ancestors` on every HTML response, HSTS, `nosniff`, referrer and permissions policies, `405`/`415` guards | `references/secure.md` §5 |
 | 8 | The spoofed-header and direct-invocation tests | the rate-limit key comes from the trusted ingress and cannot be influenced by a caller | `references/secure.md` §7 (ingress) |
 | 9 | A restore record: when the last restore was tested, and the measured recovery point and time | the backup actually restores, and against an objective rather than an assumption | `references/operate.md` §3 |
 | 10 | A controlled-event test per alert, and the audit export receipt | the telemetry fires, and the audit trail survives off-platform | `references/operate.md` §4.1 |
@@ -113,7 +113,8 @@ When several of these are open at once, this is the order that risks the least:
 4. Reduce service-role exposure: authenticate every write path, scope every function, isolate the
    high-risk functions and their secrets, and rehearse the service-role rotation.
 5. Make deployments atomic and edge functions versioned and rollback-capable — the whole release,
-   Worker and functions, rolls back in one dispatch.
+   Worker and functions, rolls back from one release manifest (the Worker by `rollback.yml`, the
+   functions by the owner-gated `edge-functions.yml`).
 6. Require MFA, and disable public signup.
 7. Close the ingress boundary; prove the rate-limit key cannot be spoofed.
 8. Add the SI data controls, the cost limits and the wider injection testing.

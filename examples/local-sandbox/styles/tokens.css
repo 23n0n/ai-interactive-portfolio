@@ -1,0 +1,47 @@
+/* Design tokens — purple/creative palette, light-only, witty + warm voice (design v2, approved).
+   Every other stylesheet reads these custom properties; nothing hard-codes a colour. */
+:root {
+  color-scheme: light;
+
+  /* Brand purple ramp */
+  --primary-50: #f6f3ff;
+  --primary-100: #ede8ff;
+  --primary-200: #ddd4ff;
+  --primary-300: #c4b5fd;
+  --primary-400: #a78bfa;
+  --primary-500: #8b5cf6;
+  --primary-600: #7c3aed;
+  --primary-700: #6d28d9;
+  --primary-800: #5b21b6;
+  --primary-900: #4c1d95;
+
+  /* Warm cream background + ink */
+  --cream: #faf9fc;
+  --ink: #2a2333;
+  --ink-soft: #54495f;
+  --white: #ffffff;
+
+  /* SI accent (lime green marks the chat) */
+  --si-50: #f7fee7;
+  --si-300: #bef264;
+  --si-400: #a3e635;
+  --si-500: #84cc16;
+  --si-600: #65a30d;
+
+  /* Warm accent for callouts */
+  --amber: #f59e0b;
+  --amber-50: #fffbeb;
+
+  /* Typography: Libron carries display and body; accents use the system mono stack. */
+  --font-serif: "Libron", ui-serif, Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Shape and rhythm */
+  --radius-sm: 0.5rem;
+  --radius: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
+  --header-h: 4rem;
+  --container: 72rem;
+  --shadow: 0 10px 25px -5px rgb(76 29 149 / 0.25);
+}
