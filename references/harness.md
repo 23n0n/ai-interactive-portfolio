@@ -29,7 +29,7 @@ directory. That is the whole list. No adapter, wrapper, plugin or integration is
    `manifest.md` and the latest run report (`references/state-layout.md`). If a site already exists,
    resume from those files — never from chat memory (`AGENTS.md` §10).
 3. **Run the six stages in order** (`AGENTS.md` §3): Intake, Design, Build, Publish, Distribute,
-   Operate. The stage gates (`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`,
+   Operate. The stage gates (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
    `cargo run -p xtask -- build`, the islands' `node --test`, migrations, smoke tests) are yours to
    run and show.
 4. **Load references by stage, never all at once** (`AGENTS.md` §8). The design conversation does

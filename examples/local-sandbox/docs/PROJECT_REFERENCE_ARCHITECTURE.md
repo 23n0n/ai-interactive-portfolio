@@ -11,7 +11,7 @@ Local demo build of the `interactive-portfolio` skill. Approved design v2.
 - `crates/site-model` — typed local data module (replaces Supabase in demo)
 - `crates/xtask` — host-only build: `cargo run -p xtask -- build`
 - Native HTML5 + hand-written CSS (`styles/`) + two vanilla ES-module islands (`islands/`)
-- Wrangler 4 for `wrangler dev` (local mode only)
+- Wrangler 4, pinned in `package.json` and run as `npx wrangler dev` (local mode only)
 
 ## Request flow
 1. The asset layer serves `/assets/*`, `/fonts/*`, `/llms.txt`, `/robots.txt`, `/sitemap.xml`

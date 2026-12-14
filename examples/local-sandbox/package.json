@@ -1,0 +1,13 @@
+{
+  "name": "local-sandbox",
+  "private": true,
+  "description": "Pins Wrangler for `npx wrangler dev`. Node is used for nothing else in this sandbox.",
+  "license": "Unlicense",
+  "devDependencies": {
+    "wrangler": "4.169.1"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "test": "node --test --test-force-exit \"tests/*.test.mjs\""
+  }
+}

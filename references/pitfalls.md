@@ -237,12 +237,13 @@ Read A1 first, then the wrong-fix ladder A2–A4 so you do not walk it again.
   and included verbatim; the build hashes exactly that text (minus the one trailing newline the
   include adds) and writes the hash list the Worker puts in `script-src`. A build rule fails on any
   template expression inside an executable inline script, and on `on*=` handlers and `javascript:`
-  URLs. Islands load as external modules from `'self'`; no per-request nonce exists. Keep
-  `style-src 'unsafe-inline'` only while some template or island still injects inline styles — list
-  each use, move them to classes, then drop it; collect violation reports before tightening.
+  URLs. Islands load as external modules from `'self'`; the policy is static. `style-src`
+  never carries `'unsafe-inline'`: inline styles (`style=` attributes, injected `<style>`) are moved
+  to classes and `data-*` attributes; collect violation reports before tightening.
 - **Check.** Render every page type, parse the CSP header, recompute the SHA-256 of **every**
   executable inline script in the response body, and assert each is in `script-src`; assert
-  `'unsafe-inline'` is absent from `script-src`. Run the same page set in Chromium and WebKit and
+  `'unsafe-inline'` is absent from **every** directive (`script-src` and `style-src` included) and that
+  no rendered page carries a `style=` attribute or inline `<style>`. Run the same page set in Chromium and WebKit and
   assert zero CSP violation reports.
 
 ### D2. Revoking a "dead" anon grant without checking every reader — the `cv_settings` incident

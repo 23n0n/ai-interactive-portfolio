@@ -40,7 +40,12 @@ async fn fetch(req: Request, _env: Env, _ctx: Context) -> Result<Response> {
 
     if let Some(target) = site_render::canonical_redirect(url.path()) {
         url.set_path(&target);
-        let r = Response::redirect_with_status(url, 301)?;
+        // Not `Response::redirect_with_status`: the runtime makes the headers of a
+        // `Response.redirect()` immutable, so adding the security headers would fail.
+        let r = Response::builder()
+            .with_status(301)
+            .with_header("location", url.as_str())?
+            .empty();
         return with_headers(r, &[]);
     }
 

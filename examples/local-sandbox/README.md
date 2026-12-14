@@ -26,16 +26,22 @@ islands/motion/       # typewriter, scroll reveal, print button (home, CV)
 islands/chat/         # demo SI chat answered in place (contact, document pages)
 public/               # llms.txt, robots.txt, sitemap.xml, fonts/ (Libron, OFL)
 wrangler.jsonc        # local `wrangler dev` only; no KV, no vars, ASSETS binding
+package.json          # pins Wrangler (`npx wrangler`) and runs tests/worker-smoke.test.mjs
+tests/                # `node --test` runtime smoke test against the real Worker
 ```
 
 ## Run
 Put the rustup toolchain on `PATH` (Homebrew cargo ignores `rust-toolchain.toml`), then:
 ```bash
 cargo run -p xtask -- build     # dist/site (hashed CSS/JS, public files) + dist/asset-paths.rs
-wrangler dev                    # runs worker-build --release, serves http://localhost:8787
+npm ci                          # installs the pinned Wrangler (package.json, Node used for nothing else)
+npx wrangler dev                # runs worker-build --release, serves http://localhost:8787
 ```
-`wrangler dev` needs `worker-build` (`cargo install worker-build`) and Wrangler 4. It runs in local
-mode with no account and no secrets. This sandbox is never deployed.
+`wrangler dev` needs `worker-build` (`cargo install worker-build`) and the Wrangler pinned in
+`package.json`; run it as `npx wrangler`, not a global install. `worker` 0.9 calls
+`tracing.getActiveSpan()` from `cloudflare:workers` on every request, and the workerd inside older
+Wrangler releases (e.g. 4.125) lacks it: every page then answers 500 with "Critical error". It runs
+in local mode with no account and no secrets. This sandbox is never deployed.
 
 ## Verify
 ```bash
@@ -44,6 +50,8 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace          # 24 tests: data module, every route, 404, chat without JS,
                                 # escaping, canonical redirects, sitemap/llms parity, CSP, xtask
 cargo check -p site-worker --target wasm32-unknown-unknown
+cargo run -p xtask -- build && npm test   # runtime smoke test: boots the Worker in local workerd,
+                                          # checks every route kind, headers, 301, 404, assets
 ```
 
 ## Routes

@@ -35,7 +35,7 @@ plane, typed as data (collections, docs, person, skills, experience, testimonial
 | Workers Cache API + KV content version + HMAC purge endpoint | Omitted; pages answer `cache-control: no-cache` (`no-store` with a chat question) | Content is compiled in; no KV namespace without an account |
 | `sanitizer` crate (HTML allowlist for stored rich text) | Omitted | No stored rich text: every value is a compile-time constant rendered through askama auto-escaping |
 | `contracts` crate (route/config contract tests) | Route, sitemap, CSP and asset tests live in `site-render`, `site-worker` and `xtask` tests | One route table, four pages; a contract layer adds nothing here |
-| Islands tested with `node --test` + jsdom; minimal `package.json` | No JS tests, no `package.json`; islands are progressive enhancement and every route is tested server-side without them | Keeps the demo free of Node dependencies |
+| Islands tested with `node --test` + jsdom; minimal `package.json` | Minimal `package.json` with Wrangler as the only devDependency, plus one `node --test` runtime smoke test of the Worker (`tests/`); no island tests, islands are progressive enhancement and every route is tested server-side without them | Wrangler must be pinned: `worker` 0.9 needs a workerd newer than older Wrangler releases ship. No jsdom dependency for a demo |
 | Hashed, minified assets; subset woff2 fonts | Hashed assets; comment and blank-line stripping only; full Libron woff2 files | No minifier dependency for a demo; fonts copied as shipped |
 | Performance budgets (`budgets.json`) | Omitted | No deploy target to measure |
 | Hashed inline theme-boot script in the CSP | Not needed: light-only design, no inline script at all | Single theme |

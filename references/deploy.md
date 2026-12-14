@@ -78,7 +78,7 @@ commit SHA (§5).
 
 | Workflow | Trigger | Does |
 |---|---|---|
-| `ci.yml` | push, pull request | the quality gate: `cargo fmt --check`, `cargo clippy --workspace -- -D warnings`, `cargo test --workspace` (unit, golden and contract tests), the islands' `node --test`, performance budgets (`budgets.json`), then the full build (§4), a secret scan of the build output, and `wrangler deploy --dry-run` for **both** targets plus `xtask verify-built-worker` — the fail-closed SSR smoke with placeholder public env |
+| `ci.yml` | push, pull request | the quality gate: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (unit, golden and contract tests), the islands' `node --test`, performance budgets (`budgets.json`), then the full build (§4), a secret scan of the build output, and `wrangler deploy --dry-run` for **both** targets plus `xtask verify-built-worker` — the fail-closed SSR smoke with placeholder public env |
 | `security.yml` | push, pull request, weekly schedule, manual | `gitleaks` over git history, `cargo-deny` (advisories, licences, sources), `semgrep` with the vendored rules, `zizmor` over the workflows; all SHA-pinned, all fail-closed |
 | `deploy.yml` | staging: push to deploy branch; production: `workflow_dispatch` | the **Worker-only** two-target deploy below |
 | `rollback.yml` | manual (`workflow_dispatch`) | restores the recorded previous **Worker** version (`wrangler rollback`); edge functions are rolled back by the separate step in §7 |
@@ -109,12 +109,12 @@ target moves.
 - **Concurrency:** one group per target, `cancel-in-progress: false` — a queued deploy waits, it never
   kills a running one halfway through an upload.
 - **Worker deploy never changes Supabase.** No `supabase secrets set`, no function deploy, no
-  migration, in either job; the CI steps only *read* (the service-role key is resolved read-only when
+  migration, in either job; the CI steps only *read* (an ADR-recorded exception that puts the service-role key in the Worker resolves it read-only when
   it is not stored) and *probe*. Edge functions, migrations and Supabase secrets are owner decisions
   with their own steps (§6, §7, `edge-functions.yml`).
 - **Order when functions change as well — the Worker first.** Every browser-reachable edge function
   verifies the Worker's ingress credential as its first statement and fails closed
-  (`references/secure.md` §3). The Worker must therefore already hold the ingress secret (pushed by
+  (`references/secure.md` §7, Ingress). The Worker must therefore already hold the ingress secret (pushed by
   its deploy) before a function release that requires it; the same value must be set on the Supabase
   side by the owner. Deploying the functions first makes every browser call `401`.
   `xtask verify-edge-ingress` fails the production job if a proxied function rejects the Worker's
@@ -183,8 +183,7 @@ Build and verification tooling is Rust (`xtask`) plus a few shell and Node helpe
 - `push`: validates **every** value before the first `wrangler secret put`, so a failure never leaves a
   half-provisioned Worker. Secret values go in on stdin and are never echoed. bash 3.2 compatible.
 - Inputs: the ingress secret, the Turnstile secret key, the Supabase URL and publishable key (the
-  Worker reads them at runtime — `wrangler.jsonc` has no `vars`), the service-role key (stored, or
-  resolved read-only with the Supabase access token), the optional cache-purge HMAC secret.
+  Worker reads them at runtime — `wrangler.jsonc` has no `vars`), the optional cache-purge HMAC secret.
 
 ### `scripts/deploy-edge-functions.sh` (run only by `edge-functions.yml` or by the owner)
 - Loops `supabase/functions/*/index.ts`; skips `_shared`.
@@ -204,12 +203,12 @@ Repo **Settings → Secrets and variables → Actions**:
 
 | Name | Kind | Value / permission |
 |---|---|---|
-| `CLOUDFLARE_API_TOKEN` | secret | Cloudflare API token: `Account > Workers Scripts > Edit` + `Zone > Workers Routes > Edit` |
+| `CLOUDFLARE_API_TOKEN` | secret | Cloudflare API token: `Account > Workers Scripts > Edit` + `Zone > Workers Routes > Edit` + `Account > Workers KV Storage > Edit` (content-version namespaces) |
 | `CLOUDFLARE_ACCOUNT_ID` | variable | Cloudflare account id — workflows read `vars.*` |
 | `CONTENT_VERSION_KV_ID_PREVIEW`, `CONTENT_VERSION_KV_ID_PROD` | variables | ids of the two `CONTENT_VERSION` KV namespaces; not secret. A deploy without them stops before anything is uploaded |
 | `INGRESS_SECRET`, `TURNSTILE_SECRET_KEY` | secrets, per environment | required Worker secrets, pushed by `worker-secrets.sh` after the deploy |
 | `CONTENT_VERSION_HMAC_SECRET` | secret, per environment | signs the cache-purge endpoint (`references/secure.md` §2 item 24); without it the endpoint answers `503` and cache entries simply expire by TTL |
-| `SUPABASE_ACCESS_TOKEN` | secret | a fresh Supabase PAT (dashboard → avatar → Account settings → Access Tokens → Generate new token) — used by `edge-functions.yml`, `apply-migration.yml` and the read-only service-role fallback |
+| `SUPABASE_ACCESS_TOKEN` | secret | a fresh Supabase PAT (dashboard → avatar → Account settings → Access Tokens → Generate new token) — used by `edge-functions.yml`, `apply-migration.yml` and, only under an ADR-recorded exception, the read-only service-role fallback |
 
 - **Jobs fail fast when a secret or variable is missing.** No fallback default, no "probably fine".
 - Environments: `staging` (unprotected) and `production` (required reviewers, branch restriction to
@@ -339,7 +338,7 @@ Nothing reaches a target whose gates are not green. The security-side gates are 
 
 | Gate | Before staging | Before production |
 |---|---|---|
-| `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace` (incl. golden and contract tests), islands `node --test`, performance budgets green (`ci.yml`) | ✓ | ✓ |
+| `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (incl. golden and contract tests), islands `node --test`, performance budgets green (`ci.yml`) | ✓ | ✓ |
 | Full build, `wrangler deploy --dry-run` for both targets + built-Worker fail-closed SSR smoke with placeholder env (`ci.yml`) | ✓ | ✓ |
 | `gitleaks`, `cargo-deny`, `semgrep`, `zizmor` green (`security.yml`) | ✓ | ✓ |
 | Pending migrations applied (§6) — required when the change is schema-dependent | ✓ | ✓ |

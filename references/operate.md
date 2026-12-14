@@ -49,7 +49,7 @@ RLS writes.
 
 | Surface | Data the owner edits | Notes |
 |---|---|---|
-| Knowledge base | `content_collections`, `content_docs` | TipTap WYSIWYG, typed blocks (`p`, `h2`, `h3`, `list`, `steps`, `table`, `checklist`, `callout`, `diagram`, sanitized `rich`), KB image library, related-pages picker, SI tag / FAQ-label / content helpers |
+| Knowledge base | `content_collections`, `content_docs` | the admin editor (WYSIWYG), typed blocks (`p`, `h2`, `h3`, `list`, `steps`, `table`, `checklist`, `callout`, `diagram`, sanitized `rich`), KB image library, related-pages picker, SI tag / FAQ-label / content helpers |
 | Profile | `candidate_profile`, `experiences`, `skills`, `gaps_weaknesses`, `recommendations` | nothing renders until this holds data; a translation written by `translate-recommendation` stays unserved until the admin confirms it (`translation_reviewed`) |
 | Private SI context | `values_culture`, `faq_responses`, `si_instructions` | feeds `chat` / `analyze-jd`; never rendered as pages |
 | CV | `cv_settings` | headline, summary, achievements, keywords, certifications, education, notes, `creation_prompt`; the PDF is cached in `cv_documents` |
@@ -168,7 +168,7 @@ own events, its own thresholds and its own destination:
 | Large or unusual reads (row counts, off-hours patterns) | data exfiltration is quiet — volume is the signal | Postgres logs / `pg_stat_statements` |
 | Secrets: access anomalies, rotation failures, token use outside the approved workflows, a service-role call from outside the approved functions | a leaked service-role key is total access | Cloudflare/Supabase audit logs, GitHub Actions logs |
 | RLS denial spikes | an application bug or an enumeration attempt — both are findings | Postgres logs (`policy` denials) |
-| Security-header regression on a live route | a deploy that silently dropped `frame-ancestors`, HSTS or the CSP nonce | the live header check in `references/secure.md` §5 |
+| Security-header regression on a live route | a deploy that silently dropped `frame-ancestors`, HSTS or the CSP script hashes | the live header check in `references/secure.md` §5 |
 | Suspicious edge-function invocation — a function called from outside the approved workflows, or a call pattern no route produces | the ingress boundary is only proof against the paths we know about | edge-function logs, Cloudflare Worker logs |
 | Admin session takeover — an admin login from a new device or country, or two live admin sessions in impossible-travel order | a stolen session acts exactly like the administrator | Auth logs + `admin_audit` (§4.3 hooks) |
 
@@ -315,7 +315,7 @@ islands' test dependencies are pinned by their own lockfile and are never shippe
 
 **Dependency updates.** Dependabot or equivalent stays enabled; every update lands through the
 normal gate, never straight to production. A major version re-runs the full `ci.yml` set
-(`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, the islands' `node
+(`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, the islands' `node
 --test`, the build, `wrangler deploy --dry-run` and the built-Worker fail-closed SSR smoke) and
 `security.yml`, then deploys to staging first (`references/deploy.md`).
 

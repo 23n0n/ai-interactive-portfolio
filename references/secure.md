@@ -671,7 +671,7 @@ command (`DATABASE_SCHEMA.md` §12 specifies it); until that script exists, run 
 
 ## 5. Verification checklist (run at end)
 
-- [ ] `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`, the islands' `node --test` and the build green; every inline script hashed
+- [ ] `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, the islands' `node --test` and the build green; every inline script hashed
 - [ ] **Final RLS audit passed** (`DATABASE_SCHEMA.md` §12 A–H) — RLS enabled on all 23 tables;
       policy inventory (F) has no permissive non-admin policy on admin/private tables;
       authenticated non-admin probe (G2) fails on private reads and admin writes; the admin probe

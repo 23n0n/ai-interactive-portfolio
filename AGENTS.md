@@ -117,7 +117,7 @@ Build in this order, verifying each part before moving on.
    Workers + Static Assets deployed with Wrangler 4; Supabase; Turnstile. Pin Rust stable in
    `rust-toolchain.toml` and commit `Cargo.lock`; Node is present only for Wrangler and the islands'
    jsdom tests (a minimal `package.json` with no app dependencies). Gate: `cargo fmt --check`,
-   `cargo clippy -D warnings`, `cargo test --workspace` and the islands' `node --test` all green;
+   `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` and the islands' `node --test` all green;
    `cargo run -p xtask -- build` writes `dist/site` and `worker-build --release` builds the
    Worker; the local Worker (`wrangler dev`) serves the home page with JavaScript disabled.
 2. **Data layer.** Apply the full schema from the frozen `DATABASE_SCHEMA.md`: every table, view,
@@ -303,7 +303,7 @@ it does. Wait for a clear yes. A silence, a maybe, or an unanswered question is 
    replacement and deletion is logged, and approved external images are mirrored into controlled
    storage rather than hot-linked;
    405/415 guards on edge functions; fail-closed server rendering; **secrets live server-side
-   only** (Supabase secrets / `wrangler secret`) — never in a local env file, never committed,
+   only** (Supabase secrets / `wrangler secret`) — local secrets only in a git-ignored `.dev.vars`, never committed,
    never in `dist/site` or in anything sent to the browser; dependency and secret scanning enforced in CI, with the supply-chain evidence the build
    gate requires (SBOM, dependency-review, SHA-pinned actions, SAST, workflow analysis, signed
    provenance, artifact scan); the contact form delivers real mail — verified challenge,
@@ -328,7 +328,7 @@ it does. Wait for a clear yes. A silence, a maybe, or an unanswered question is 
 5. **Content is data, not template code.** Collections, hubs and documents are typed data behind
    public read-only views; pages, internal links, sitemap and JSON-LD derive from the same source
    of truth; the owner edits through the WYSIWYG admin with a server-side HTML sanitizer.
-6. **Verify every stage.** `cargo fmt --check`, `cargo clippy -D warnings`,
+6. **Verify every stage.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
    `cargo test --workspace` (golden and contract tests included), the islands' `node --test` and
    the build (`cargo run -p xtask -- build`, `worker-build --release`) green before the next
    stage, with the performance budgets met; staging before production, always.
@@ -393,13 +393,13 @@ layer the owner chooses, marked as such below:
 - **Toolchain:** Rust stable pinned in `rust-toolchain.toml`, `Cargo.lock` committed, Wrangler 4,
   Node only for Wrangler and the islands' jsdom tests (a minimal `package.json` with no app
   dependencies), Deno for the edge functions.
-- **Quality gates:** `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`
+- **Quality gates:** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`
   (golden and contract tests included), the islands' `node --test`, and the performance budgets in
   `budgets.json`.
 - **CI:** GitHub Actions — `ci.yml` (the Rust gate and the islands tests), `security.yml`
   (gitleaks, cargo-deny, semgrep, zizmor) and `deploy.yml` (Worker only: staging on every push to
-  the main branch, production only on manual dispatch, each followed by the live smoke test and the
-  CORS and ingress checks).
+  the deploy branch, docs-only paths ignored; production only on manual dispatch against the protected
+  environment; the live smoke test follows each, the CORS and ingress checks follow production only).
 - **SI features:** the provider is the owner's choice, called from server-side edge functions with the
   key held server-side. **DeepSeek is the reference provider and the default**; a different provider
   is chosen through the no-silent-swaps procedure below and recorded in an ADR, and the site's

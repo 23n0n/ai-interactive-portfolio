@@ -1,5 +1,5 @@
-// Local sandbox Worker (workers-rs). Run `cargo run -p xtask -- build` first, then
-// `wrangler dev` (local mode, no account, no secrets). This sandbox is never deployed.
+// Local sandbox Worker (workers-rs). Run `cargo run -p xtask -- build` and `npm ci` first, then
+// `npx wrangler dev` (the pinned Wrangler; local mode, no account, no secrets). Never deployed.
 //
 // The asset layer serves byte-static files (dist/site); every other path runs the Worker, which
 // renders the page. No KV, no vars, no bindings beyond ASSETS.

@@ -84,7 +84,7 @@ signup.
    in Supabase behind public read-only views; pages, internal links, sitemap,
    JSON-LD derive from same source of truth; admin edits via WYSIWYG panel
    with server-side HTML sanitizer.
-6. **Verify every phase.** `cargo fmt --check`, `cargo clippy -D warnings`,
+6. **Verify every phase.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
    `cargo test --workspace` (golden + contract tests), islands
    `node --test`, `cargo run -p xtask -- build` + `worker-build --release`
    green and performance budgets met before next; staging before prod.
@@ -328,8 +328,8 @@ time.
   Supabase CLI.
 - Repo cloned. Public configuration (Supabase project URL, publishable key,
   Turnstile site key) is Worker configuration, never a secret. Secrets go to
-  server storage (Supabase secrets / `wrangler secret put`), never a local env
-  file and never `wrangler.jsonc`.
+  server storage (Supabase secrets / `wrangler secret put`), never `wrangler.jsonc`; local development secrets live only in a git-ignored
+  `.dev.vars`.
 
 ### Phase 1 — Scaffold
 - Cargo workspace with small crates: `site-model` (types), `site-render`
@@ -343,15 +343,16 @@ time.
   `admin/`), self-hosted subset woff2 fonts, vendored third-party browser
   code with its licence notes (the admin editor's ProseMirror-based core).
 - `xtask build` writes `dist/site` (hashed, minified assets) and
-  `dist/asset-paths.rs`, which `site-worker`'s `build.rs` embeds; no bundler,
+  `dist/asset-paths.rs`, which `site-worker`'s `build.rs` embeds (with a fallback empty table when the
+  file is absent); no bundler,
   no Node build step. A minimal `package.json` carries only Wrangler and the
   islands' jsdom test dependency — no app dependencies.
 - `wrangler.jsonc`: worker name, `main` = the `worker-build` output, `build`
-  command `worker-build --release`, `assets` (`ASSETS` binding, directory
+  command `worker-build --release` with `"cwd": "crates/site-worker"`, `assets` (`ASSETS` binding, directory
   `dist/site`, `run_worker_first` for the HTML routes), the KV namespace for
   the content version, a `preview` env (persistent workers.dev, noindex); no
   `vars` holding anything secret-looking.
-- Gate: `cargo fmt --check`, `cargo clippy -D warnings`,
+- Gate: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`, islands `node --test`, `xtask build` and
   `worker-build --release` green; `wrangler dev` serves the home page as
   complete HTML with JavaScript disabled.
@@ -823,7 +824,7 @@ time.
 
 ## Verification checklist (run at end)
 
-- [ ] `cargo fmt --check && cargo clippy -D warnings && cargo test --workspace`, islands `node --test`, `cargo run -p xtask -- build` and `worker-build --release` green; performance budgets (`budgets.json`) met
+- [ ] `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`, islands `node --test`, `cargo run -p xtask -- build` and `worker-build --release` green; performance budgets (`budgets.json`) met
 - [ ] **Final RLS audit passed (DATABASE_SCHEMA.md §12 A–H)** — RLS enabled on all 23 tables; policy inventory (F) has no permissive non-admin policy on admin/private tables; authenticated non-admin probe (G2) fails on private reads and admin writes; the admin probe (G3) reads the admin tables and `abuse_alerts` successfully, with `admin_audit` read-only; anon base-table `SELECT` denied on every table (registries and `cv_settings` included — public reads go through the views); anon write denied on ALL tables; views read-only for API roles; RPC EXECUTE grants clean; the retention-sweep indexes exist and no policy calls `is_admin()` bare (H)
 - [ ] **Service-role auth test passed** — for every service-role endpoint (the four admin functions plus `chat`, `analyze-jd`, `generate-cv`, `get-contact`, `sitemap`, `abuse-alert`) the eight-case matrix (no token, forged, expired, non-admin, revoked-admin, valid admin, unsupported method, malformed body) is recorded per release; the four admin functions reject no/forged/non-admin tokens (401/401/403) and accept the admin token (signature-verified); plus the ordering cases — `OPTIONS` returns the preflight without a token, and a tokenless non-`OPTIONS` request returns 401 even for an unsupported method (no handler path precedes the auth check)
 - [ ] **IP-header trust test**: the spoofed `cf-connecting-ip`/`x-forwarded-for` burst is sent **through the trusted ingress** and does NOT bypass the rate limit on chat/analyze-jd (loop past the cap with rotating fake headers); a direct call to the function URL without the ingress secret is rejected (`401`/`403`) and never reaches the rate-limit key; a distributed-source variant from several source networks with the headers rotated still keys on the real address; no code path reads `x-forwarded-for` at all (grep the functions), and a request without the header the Worker sets fails closed instead of sharing an attacker-chosen bucket

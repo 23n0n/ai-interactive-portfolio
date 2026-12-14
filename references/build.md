@@ -64,11 +64,11 @@ and `package.json`.
 **Repository layout** (the shape the later stages, the gates and `references/deploy.md` assume):
 
 ```text
-Cargo.toml  Cargo.lock  rust-toolchain.toml  askama.toml  deny.toml
+Cargo.toml  Cargo.lock  rust-toolchain.toml  deny.toml
 wrangler.jsonc  budgets.json  package.json  package-lock.json
 crates/
   site-model/    typed data (documents, blocks, sections); no I/O, no HTML
-  site-render/   route table + askama page structs; pure functions of typed data
+  site-render/   route table + askama page structs (+ askama.toml); pure functions of typed data
   site-worker/   HTTP entry, routing, headers, CSP, cache, Supabase reads, build.rs
   sanitizer/     the HTML allow-list (the only raw-HTML producer)
   contracts/     contract tests: routes, headers, escaping, classes, islands, wasm graph
@@ -96,15 +96,16 @@ Steps:
    `[workspace.dependencies]`, `unsafe_code = "forbid"`, `dbg_macro`/`todo`/`unimplemented` denied)
    and a release profile tuned for size (`opt-level = "z"`, `lto`, `codegen-units = 1`,
    `panic = "abort"`; **do not set `strip`** — `worker-build` needs the custom sections).
-2. Create the six crates. Write `askama.toml` (`dirs` pointing at `templates/`, symlinked or copied
-   into `site-render`, which is where askama reads it) and keep the default HTML auto-escape.
+2. Create the six crates. Write `crates/site-render/askama.toml` with `dirs = ["../../templates"]` (relative to the crate, which
+   is where askama reads it) and keep the default HTML auto-escape.
 3. `site-model`: the typed shapes for profile, sections, `ContentDoc` and blocks. `site-render`:
    the route table (one row per route: path pattern, method, cache class, allowed query names,
    `serve: worker | asset`) and one askama struct per page, plus `layouts/base.html` (skip link,
    one `h1`, landmarks, the hashed inline theme-boot script, `<script type="module">` boot at the end
    of `<body>`).
 4. `site-worker`: `fetch` entry, route dispatch from the route table, security headers and CSP,
-   Cache API, Supabase reads, `build.rs` that includes `dist/asset-paths.rs`. Public Supabase values
+   Cache API, Supabase reads, `build.rs` that includes `dist/asset-paths.rs` (with a fallback empty table when the file is
+   absent, so `cargo test` works before `xtask build`). Public Supabase values
    and secrets are **runtime Worker secrets** (`wrangler secret put`), never build variables;
    `wrangler.jsonc` has no `vars` and nothing secret-looking.
 5. `xtask build`: bundles `styles/` into one hashed stylesheet, copies `islands/**` and `vendor/**`
@@ -480,7 +481,7 @@ it; never proceed and mention it later.
 
 | Sub-stage | Gate |
 |---|---|
-| Scaffold | the §1.2 command chain green (`cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace --locked` incl. the wasm-graph test, `xtask build`, `worker-build --release`, islands `node --test`, `wrangler deploy --dry-run`); `wrangler dev --local` serves a no-JavaScript page; both lockfiles resolve from the public registries in CI; committed `.npmrc` pins `registry.npmjs.org` |
+| Scaffold | the §1.2 command chain green (`cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace --locked` incl. the wasm-graph test, `xtask build`, `worker-build --release`, islands `node --test`, `wrangler deploy --dry-run`); `wrangler dev --local` serves a no-JavaScript page; both lockfiles resolve from the public registries in CI; committed `.npmrc` pins `registry.npmjs.org` |
 | Data layer | `supabase db push` applies cleanly; public read works; anonymous write denied; admin path works (the three behavioural probes of `DATABASE_SCHEMA.md` §12 G, admin reads included); signup is disabled (`enable_signup = false`); a foreign-domain attempt is refused as defence in depth |
 | Sections | fmt, clippy, tests and build green; browser check on desktop and mobile, with and without JavaScript; class-contract test green; cold-load anchor test passes for every advertised anchor (fresh context, desktop + mobile) |
 | Content model and KB | hub and document pages render from the database; admin create/edit/publish works; related links resolve; sanitizer strips disallowed markup |

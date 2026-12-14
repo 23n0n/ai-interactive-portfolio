@@ -15,10 +15,12 @@ must say which check proved it.
    optional one (phone), a Cloudflare Turnstile widget, a submit button and a short privacy note.
 2. A plain HTML `<form method="post">` works without JavaScript; a small island upgrades it to a
    `fetch` with inline field errors. Both post to `POST /api/public/contact` on the site's own
-   origin, a route of the Worker itself — the mail binding lives there
-   (`references/secure.md` §7, Ingress, for the shared-secret boundary toward edge functions).
+   origin, a route of the Worker itself. By default the Worker only proxies the form to the `contact`
+   edge function through the trusted ingress (`references/secure.md` §7, Ingress, for the
+   shared-secret boundary); the service-role key stays in the edge function.
 3. The route verifies the challenge, validates and caps every field, stores the message, sends
-   one e-mail to the owner and answers with a small JSON body.
+   one e-mail to the owner (the mail binding lives with the code that sends) and answers with a
+   small JSON body.
 4. The admin console lists stored messages, shows them, and lets the owner delete one.
 
 The visitor never chooses the recipient, the sender, the subject prefix or the template. All four
@@ -42,9 +44,10 @@ are server-side constants; a form that accepts them is an open relay.
 - RLS on, **no anon policy, no authenticated policy**. Reads and updates go through the admin panel
   with the admin role; the restrictive `aal2` policy from `DATABASE_SCHEMA.md` §13 applies, so an
   `aal1` admin session cannot read the inbox either.
-- The insert comes from the server side with the service key, held only as a Worker secret (or by
-  the edge function the route calls through the ingress — record the choice in an ADR); the browser
-  never writes this table.
+- The insert is made server-side by the `contact` edge function, which holds the service-role key: the
+  Worker proxies the form to it through the trusted ingress (`references/secure.md` §7). A
+  service-role key in the Worker is an exception, recorded in an ADR; the browser never writes this
+  table.
 - Store the message body, not an IP address. If a rate-limit key is needed for an alert, store a
   salted hash next to the alert, never in this table (`DATABASE_SCHEMA.md` §2.3).
 - Retention: delete rows older than the period the privacy note states (default 12 months) with the

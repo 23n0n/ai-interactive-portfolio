@@ -58,7 +58,7 @@ asking you first (`AGENTS.md` §5.2 and §7).
 small **Rust program** builds on Cloudflare's servers the moment a visitor asks
 for it. There is no big JavaScript application that the visitor's phone has to
 download and assemble before anything appears. Think of a restaurant that
-serves a finished plate, instead of handing you a box of parts and a manual.
+serves a finished plate.
 
 **Why this choice — three reasons:**
 
@@ -86,10 +86,10 @@ serves a finished plate, instead of handing you a box of parts and a manual.
 | **Islands** | small, separate scripts that make one feature interactive (chat, admin editor, CV dialog); each loads only on the pages that need it, and the page still works if it does not load | `islands/<name>/` |
 | **Styles** | hand-written CSS with colours, fonts and spacing as named values ("tokens"); no CSS framework | `styles/` |
 | **Build tool** | a Rust helper (`xtask`) that gathers the styles, scripts and fonts, shrinks them and gives each file a fingerprinted name; the build is a single Rust command | `cargo run -p xtask -- build` |
-| **Database** | Supabase, exactly as before: Postgres with row-level security, login, file storage, and the SI functions | `DATABASE_SCHEMA.md` |
+| **Database** | Supabase: Postgres with row-level security, login, file storage, and the SI functions | `DATABASE_SCHEMA.md` |
 
 **Where the SI functions fit.** The chat, the JD analyzer and the CV download
-still run as Supabase edge functions (Deno). The Worker is the front door: it
+run as Supabase edge functions (Deno). The Worker is the front door: it
 forwards those requests with a shared secret, so the functions are not a public
 entry point (Step 11).
 
@@ -473,7 +473,7 @@ dependencies). You just watch.
 `[Check]` — in your repo:
 
 ```sh
-npm ci && cargo fmt --check && cargo clippy --workspace -- -D warnings \
+npm ci && cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings \
   && cargo test --workspace && cargo run -p xtask -- build \
   && node --test "islands/*/tests/*.test.js"
 ```
@@ -566,7 +566,7 @@ responsive and accessible (contrast AA, focus states,
 `[Check]`:
 
 ```sh
-cargo fmt --check && cargo clippy --workspace -- -D warnings \
+cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings \
   && cargo test --workspace && cargo run -p xtask -- build
 ```
 
@@ -1018,8 +1018,7 @@ unverified.
 
 - [ ] **Strict CSP, sent by the Worker on every response**: `default-src
   'none'` plus only the sources the site needs; **no `'unsafe-inline'`** in any
-  directive. Because the pages carry no inline scripts or styles, nothing needs
-  a per-request nonce; the single inline script (the light/dark theme switch
+  directive. Because the pages carry no inline scripts or styles, the policy is static; the single inline script (the light/dark theme switch
   that runs before first paint) is allowed by its hash, and the Turnstile
   origins are allowed only on the pages that show the widget. Collect
   `report-to` violations before tightening, and test rendering under the
@@ -1250,11 +1249,11 @@ unverified.
   list` clean, live smoke passes, run recorded. A failed check is a failed
   deploy, recovered with a follow-up migration.
 - [ ] **Quality gates green on every change**: `cargo fmt --check`,
-  `cargo clippy -D warnings`, `cargo test --workspace` (including the golden
+  `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (including the golden
   and contract tests), the islands' `node --test` suite and the performance
   budgets in `budgets.json`. CI also runs `security.yml` (gitleaks,
   cargo-deny, semgrep, zizmor).
-- [ ] **CORS live check**: `verify-cors-live.mjs` exit `0` passes; exit `1`
+- [ ] **CORS live check**: `xtask verify-cors-live` exit `0` passes; exit `1`
   or `2` **fails the deploy job** — a required step, never a warning.
 - [ ] **Rollback**: the run report carries the live version id before every
   production deploy; the runbook order is version id → `rollback.yml` (it
@@ -1365,7 +1364,7 @@ signup.
    in Supabase behind public read-only views; pages, internal links, sitemap,
    JSON-LD derive from same source of truth; admin edits via WYSIWYG panel
    with server-side HTML sanitizer.
-6. **Verify every phase.** `cargo fmt --check`, `cargo clippy -D warnings`,
+6. **Verify every phase.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
    `cargo test --workspace` (golden + contract tests), islands
    `node --test`, `cargo run -p xtask -- build` + `worker-build --release`
    green and performance budgets met before next; staging before prod.
@@ -1609,8 +1608,8 @@ time.
   Supabase CLI.
 - Repo cloned. Public configuration (Supabase project URL, publishable key,
   Turnstile site key) is Worker configuration, never a secret. Secrets go to
-  server storage (Supabase secrets / `wrangler secret put`), never a local env
-  file and never `wrangler.jsonc`.
+  server storage (Supabase secrets / `wrangler secret put`), never `wrangler.jsonc`; local development secrets live only in a git-ignored
+  `.dev.vars`.
 
 ### Phase 1 — Scaffold
 - Cargo workspace with small crates: `site-model` (types), `site-render`
@@ -1624,15 +1623,16 @@ time.
   `admin/`), self-hosted subset woff2 fonts, vendored third-party browser
   code with its licence notes (the admin editor's ProseMirror-based core).
 - `xtask build` writes `dist/site` (hashed, minified assets) and
-  `dist/asset-paths.rs`, which `site-worker`'s `build.rs` embeds; no bundler,
+  `dist/asset-paths.rs`, which `site-worker`'s `build.rs` embeds (with a fallback empty table when the
+  file is absent); no bundler,
   no Node build step. A minimal `package.json` carries only Wrangler and the
   islands' jsdom test dependency — no app dependencies.
 - `wrangler.jsonc`: worker name, `main` = the `worker-build` output, `build`
-  command `worker-build --release`, `assets` (`ASSETS` binding, directory
+  command `worker-build --release` with `"cwd": "crates/site-worker"`, `assets` (`ASSETS` binding, directory
   `dist/site`, `run_worker_first` for the HTML routes), the KV namespace for
   the content version, a `preview` env (persistent workers.dev, noindex); no
   `vars` holding anything secret-looking.
-- Gate: `cargo fmt --check`, `cargo clippy -D warnings`,
+- Gate: `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`,
   `cargo test --workspace`, islands `node --test`, `xtask build` and
   `worker-build --release` green; `wrangler dev` serves the home page as
   complete HTML with JavaScript disabled.
@@ -2104,7 +2104,7 @@ time.
 
 ## Verification checklist (run at end)
 
-- [ ] `cargo fmt --check && cargo clippy -D warnings && cargo test --workspace`, islands `node --test`, `cargo run -p xtask -- build` and `worker-build --release` green; performance budgets (`budgets.json`) met
+- [ ] `cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace`, islands `node --test`, `cargo run -p xtask -- build` and `worker-build --release` green; performance budgets (`budgets.json`) met
 - [ ] **Final RLS audit passed (DATABASE_SCHEMA.md §12 A–H)** — RLS enabled on all 23 tables; policy inventory (F) has no permissive non-admin policy on admin/private tables; authenticated non-admin probe (G2) fails on private reads and admin writes; the admin probe (G3) reads the admin tables and `abuse_alerts` successfully, with `admin_audit` read-only; anon base-table `SELECT` denied on every table (registries and `cv_settings` included — public reads go through the views); anon write denied on ALL tables; views read-only for API roles; RPC EXECUTE grants clean; the retention-sweep indexes exist and no policy calls `is_admin()` bare (H)
 - [ ] **Service-role auth test passed** — for every service-role endpoint (the four admin functions plus `chat`, `analyze-jd`, `generate-cv`, `get-contact`, `sitemap`, `abuse-alert`) the eight-case matrix (no token, forged, expired, non-admin, revoked-admin, valid admin, unsupported method, malformed body) is recorded per release; the four admin functions reject no/forged/non-admin tokens (401/401/403) and accept the admin token (signature-verified); plus the ordering cases — `OPTIONS` returns the preflight without a token, and a tokenless non-`OPTIONS` request returns 401 even for an unsupported method (no handler path precedes the auth check)
 - [ ] **IP-header trust test**: the spoofed `cf-connecting-ip`/`x-forwarded-for` burst is sent **through the trusted ingress** and does NOT bypass the rate limit on chat/analyze-jd (loop past the cap with rotating fake headers); a direct call to the function URL without the ingress secret is rejected (`401`/`403`) and never reaches the rate-limit key; a distributed-source variant from several source networks with the headers rotated still keys on the real address; no code path reads `x-forwarded-for` at all (grep the functions), and a request without the header the Worker sets fails closed instead of sharing an attacker-chosen bucket
